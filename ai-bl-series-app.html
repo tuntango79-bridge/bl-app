@@ -453,6 +453,15 @@ else{tg.ready();tg.expand();}
       .celebdance.crowndance{animation-duration:.72s;}
       @keyframes ghostdance{0%{transform:translate(-50%,-50%) rotate(-8deg) scale(1);}55%{transform:translate(-50%,-86%) rotate(4deg) scale(1.1);}100%{transform:translate(-50%,-54%) translateX(7px) rotate(9deg) scale(1.03);}}
       @media (prefers-reduced-motion: reduce){.celebdance{animation:none;}}
+      /* ---------- ငွေချေ screenshot မပါရင် attach အကွက်ကို တုန်ခါ + မီးလင်း သတိပေး ---------- */
+      .uploadbox.need{border-color:var(--red);color:#ffb3c0;animation:shake .45s ease;}
+      @keyframes shake{0%,100%{transform:translateX(0);}20%{transform:translateX(-7px);}40%{transform:translateX(7px);}60%{transform:translateX(-5px);}80%{transform:translateX(5px);}}
+      @media (prefers-reduced-motion: reduce){.uploadbox.need{animation:none;}}
+      /* ---------- Player / app နောက်ခံ ကာကွယ်မှု — အနက်ရောင် ဖုံးအုပ် (screenshot / record / task-switcher) ---------- */
+      .pguard{position:absolute;inset:0;background:#000;z-index:20;display:none;}
+      .pguard.on{display:block;}
+      #appGuard{position:fixed;inset:0;background:#000;z-index:600;display:none;}
+      #appGuard.on{display:block;}
     </style>
   </head>
   <body>
@@ -674,6 +683,7 @@ else{tg.ready();tg.expand();}
     </div>
 
     <div class="toast" id="toast"></div>
+    <div id="appGuard" aria-hidden="true"></div>
     <script>
     /* ================= data ================= */
     var CATS = ["All","Romance","Drama","Fantasy","Office"];
@@ -774,40 +784,48 @@ else{tg.ready();tg.expand();}
       if(!isFinite(v)) return Date.now();
       return v < 1e12 ? v * 1000 : v;   /* server က seconds နဲ့ ပို့ရင် ms ပြောင်းပါတယ် */
     }
+    /* server က လာတဲ့ avatar ကို စစ်ပြီးမှ သုံးပါတယ် — data:image base64 ပုံစံအမှန်ပဲ လက်ခံပါတယ် (သူများ ထည့်ထားတဲ့ တန်ဖိုးက HTML ထဲ စာသားအဖြစ် ဝင်မလာအောင်) */
+    function safeAvatar(v){
+      if(typeof v !== "string") return null;
+      return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : null;
+    }
     function cmtMapRow(row, seriesId){
-      return {id:String(row.id), seriesId:seriesId, author:row.author || row.username || "", text:row.text || "", ts:cmtNormTs(row.ts), parentId:(row.parent_id != null ? String(row.parent_id) : (row.parentId != null ? String(row.parentId) : null))};
+      return {id:String(row.id), seriesId:seriesId, author:row.author || row.username || "", text:row.text || "", ts:cmtNormTs(row.ts), avatar:safeAvatar(row.avatar), parentId:(row.parent_id != null ? String(row.parent_id) : (row.parentId != null ? String(row.parentId) : null))};
     }
     function commentsFor(seriesId){
       var s = seriesById(seriesId); if(!s || !s.code) return [];
       return CMT_CACHE[s.code] || [];
     }
     function commentCount(seriesId){ return commentsFor(seriesId).length; }   /* reply အပါအဝင် စုစုပေါင်း */
-    function BL_loadComments(s, done){
+    function cmtSig(arr){
+      return (arr || []).map(function(c){ return c.id + "·" + c.text; }).join("¦");
+    }
+    /* comments_list ကို ဆွဲပါတယ် — force=true ဆိုရင် cache ရှိပြီးသားလည်း server ကနေ အသစ် ပြန်ဆွဲပါတယ်
+       (comment အပိုင်းကို ဖွင့်တိုင်း နဲ့ comment အသစ် တင်ပြီးတိုင်း သုံးပါတယ်) */
+    function BL_loadComments(s, done, force){
       if(!s || !s.code){ if(done) done(false); return; }
-      if(CMT_LOADED[s.code]){ if(done) done(false); return; }
+      if(!force && CMT_LOADED[s.code]){ if(done) done(false); return; }
       CMT_LOADED[s.code] = true;
       blApi("comments_list", {code:s.code}).then(function(r){
         var rows = (r && r.ok && (r.comments || r.list || r.rows)) || null;
-        if(!rows){ CMT_LOADED[s.code] = false; if(done) done(false); return; }
-        var before = (CMT_CACHE[s.code] || []).length;
+        if(!rows){ if(!(CMT_CACHE[s.code] && CMT_CACHE[s.code].length)) CMT_LOADED[s.code] = false; if(done) done(false); return; }
+        var before = cmtSig(CMT_CACHE[s.code]);
         CMT_CACHE[s.code] = rows.map(function(row){ return cmtMapRow(row, s.id); });
-        if(done) done(CMT_CACHE[s.code].length !== before || before === 0);
-      }).catch(function(){ CMT_LOADED[s.code] = false; if(done) done(false); });
+        if(done) done(cmtSig(CMT_CACHE[s.code]) !== before);
+      }).catch(function(){ if(!(CMT_CACHE[s.code] && CMT_CACHE[s.code].length)) CMT_LOADED[s.code] = false; if(done) done(false); });
     }
-    function addSharedComment(seriesId, author, text, parentId){
+    function addSharedComment(seriesId, author, text, parentId, onDone){
       var s = seriesById(seriesId);
-      var c = {id:"tmp"+(++cmtSeq)+"-"+Date.now(), seriesId:seriesId, author:author, text:text, ts:Date.now(), parentId:parentId || null};
+      var c = {id:"tmp"+(++cmtSeq)+"-"+Date.now(), seriesId:seriesId, author:author, text:text, ts:Date.now(), parentId:parentId || null, avatar:safeAvatar(S.profile && S.profile.avatar)};
       if(s && s.code){
-        (CMT_CACHE[s.code] = CMT_CACHE[s.code] || []).push(c);
+        /* local မှာ ကြိုထည့်မထားပါ — server comment_add အောင်မြင်မှ comments_list ကို ပြန်ဆွဲပြီး thread တစ်ခုလုံး server response နဲ့ပဲ ပြန်ဆွဲပါတယ်။
+           မအောင်မြင်ရင် ဘာမှ မထည့်ဘဲ onDone(false) နဲ့ အသိပေးပါတယ် */
         blApi("comment_add", {code:s.code, text:text, parent_id:parentId || null}).then(function(r){
-          var row = r && r.ok ? (r.comment || r.row || null) : null;
-          if(row){
-            var nc = cmtMapRow(row, seriesId);
-            var arr = CMT_CACHE[s.code] || [];
-            for(var i=0;i<arr.length;i++){ if(arr[i].id === c.id){ arr[i] = nc; break; } }
-          }
-        }).catch(function(){});
-      }
+          if(r && r.ok){
+            BL_loadComments(s, function(){ if(onDone) onDone(true); }, true);
+          } else if(onDone) onDone(false);
+        }).catch(function(){ if(onDone) onDone(false); });
+      } else if(onDone) onDone(false);
       return c;
     }
     window.BL_getComments = function(seriesId){ var s = seriesById(seriesId); if(s) BL_loadComments(s, null); return commentsFor(seriesId); };
@@ -823,7 +841,8 @@ else{tg.ready();tg.expand();}
     /* comment တစ်ခုရဲ့ row — Reply ခလုတ် အပါ (account မရှိရင်လည်း ပြပါတယ်၊ နှိပ်ရင် အကောင့် ဖွင့်ခိုင်းပါတယ်) */
     function commentRowHTML(c, isReply){
       var av = isReply ? "width:32px;height:32px;font-size:13px;" : "width:38px;height:38px;font-size:15px;";
-      return '<div class="adminrow"><div class="avatar" style="'+av+'">'+esc(c.author.charAt(0).toUpperCase())+'</div>'
+      var avInner = c.avatar ? '<img src="'+c.avatar+'" alt="" />' : esc(c.author.charAt(0).toUpperCase());
+      return '<div class="adminrow"><div class="avatar" style="'+av+'">'+avInner+'</div>'
         + '<div style="flex:1;min-width:0;"><b style="font-size:13.5px;">'+esc(c.author)+'</b> <span style="color:var(--muted2);font-size:11.5px;">'+cmtWhen(c.ts)+'</span>'
         + '<div style="font-size:13.5px;line-height:1.6;margin-top:2px;">'+esc(c.text)+'</div>'
         + '<button class="creplybtn" data-creply="'+c.id+'" data-cauthor="'+esc(c.author)+'"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17l-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>Reply</button>'
@@ -985,6 +1004,7 @@ else{tg.ready();tg.expand();}
         saveAccountCloud();
       }
       if(typeof st.coins === "number") S.coins = st.coins;
+      if(st.avatar){ var sav = safeAvatar(st.avatar); if(sav) S.profile.avatar = sav; }   /* server မှာ သိမ်းထားတဲ့ profile ပုံ — အကောင့်နဲ့ အတူ ဖုန်းတိုင်းမှာ လိုက်ပေါ်ပါတယ် */
       if(typeof st.ghosts === "number") S.serverGhosts = st.ghosts;
       if(st.plan){ S.plan = st.plan; S.monthlyActive = (st.plan === "monthly"); }
       if(st.plan_exp != null) S.planExp = st.plan_exp;
@@ -1120,8 +1140,8 @@ else{tg.ready();tg.expand();}
       }).catch(function(){});
     }
     /* Staff (Telegram username နဲ့ သိတဲ့ Owner/Admin) — server အကောင့် မရှိသေးရင် တိတ်တိတ် ဖွင့်ပေးပါတယ် (approve လုပ်လို့ ရအောင်) */
-    function staffSilentSignup(){
-      if(BL_TOKEN || !TG_USERNAME) return;
+    function staffSilentSignup(cb){
+      if(BL_TOKEN || !TG_USERNAME){ if(cb) cb(!!BL_TOKEN); return; }
       var chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
       var pw = "";
       for(var i=0;i<14;i++) pw += chars.charAt(Math.floor(Math.random()*chars.length));
@@ -1131,8 +1151,9 @@ else{tg.ready();tg.expand();}
           BL_TOKEN = r.token; saveTokenCloud();
           if(r.state) applyState(r.state);
           postLoginLoads();
-        }
-      }).catch(function(){});
+          if(cb) cb(true);
+        } else if(cb) cb(false);
+      }).catch(function(){ if(cb) cb(false); });
     }
     /* app ပွင့်တာနဲ့ — token ရှိရင် server state ကို အရင် ယူပါတယ်။ bad_session ဆိုရင် token ရှင်းပြီး မူရင်း form flow ပြန်သွားပါတယ် */
     function bootServer(){
@@ -1519,6 +1540,7 @@ else{tg.ready();tg.expand();}
     /* ================= detail ================= */
     function openDetail(id){
       var s = seriesById(id); if(!s) return;
+      var cmtFreshOpen = !($("#detailOverlay").classList.contains("open") && currentSeries === s);   /* detail အသစ် ဖွင့်တာဆိုရင် comment list ကို server က အသစ် ပြန်ဆွဲပါတယ် */
       currentSeries = s;
       var inList = !!S.myList[s.id];
       $("#detailWrap").innerHTML =
@@ -1598,10 +1620,12 @@ else{tg.ready();tg.expand();}
         var t = $("#cmtText").value.trim();
         if(!t){ toast("Comment အရင် ရေးပါ"); return; }
         var pid = (cmtReplyTo && cmtReplyTo.seriesId === s.id) ? cmtReplyTo.id : null;
-        addSharedComment(s.id, S.account.username, t, pid);   /* shared store ထဲ ထည့်ပါတယ် — user တိုင်း မြင်ရပါမယ် */
+        addSharedComment(s.id, S.account.username, t, pid, function(ok){
+          /* server မှာ တကယ် မှတ်ပြီးမှ အောင်မြင် toast ပြပြီး thread ကို ပြန်ဆွဲပါတယ် */
+          toast(ok ? (pid ? "Reply ပို့ပြီးပါပြီ ✓" : "Comment ပို့ပြီးပါပြီ ✓") : "ပို့လို့ မရပါ — ပြန်စမ်းကြည့်ပါ");
+          openDetail(s.id);
+        });
         cmtReplyTo = null;
-        toast(pid ? "Reply ပို့ပြီးပါပြီ ✓" : "Comment ပို့ပြီးပါပြီ ✓");
-        openDetail(s.id);
       });
       /* Reply ခလုတ်များ — နှိပ်ရင် အဲ့ဒီ comment ကို reply target အဖြစ် သတ်မှတ်ပြီး input ကို focus လုပ်ပါတယ် */
       $$("#detailWrap [data-creply]").forEach(function(b){
@@ -1616,14 +1640,14 @@ else{tg.ready();tg.expand();}
       if(crc) crc.addEventListener("click", function(){ cmtReplyTo = null; openDetail(s.id); });
       var cneed = $("#cmtNeed");
       if(cneed) cneed.addEventListener("click", function(){ closeDetail(); goto("me"); });
-      /* comment တွေကို server ကနေ ဆွဲပါတယ် — ရောက်လာရင် (စာ ရိုက်နေတာ မရှိရင်) detail ကို ပြန်ဆွဲပါတယ် */
+      /* comment တွေကို server ကနေ ဆွဲပါတယ် — detail အသစ် ဖွင့်တိုင်း အသစ် ပြန်ဆွဲပြီး၊ ရောက်လာရင် (စာ ရိုက်နေတာ မရှိရင်) detail ကို ပြန်ဆွဲပါတယ် */
       BL_loadComments(s, function(changed){
         if(!changed) return;
         if(!$("#detailOverlay").classList.contains("open") || currentSeries !== s) return;
         var ct = $("#cmtText");
         if(ct && ct.value) return;
         openDetail(s.id);
-      });
+      }, cmtFreshOpen);
     }
     function closeDetail(){ $("#detailOverlay").classList.remove("open"); document.body.style.overflow=""; renderHome(); renderDiscover(); }
 
@@ -1739,26 +1763,60 @@ else{tg.ready();tg.expand();}
       if(pLoadTimer) clearTimeout(pLoadTimer);
       pLoadTimer=setTimeout(pHideLoad, ms||600);
     }
-    /* Player မဖွင့်ခင် server ကနေ ကိုယ်ပိုင် play key အရင် တောင်းပါတယ် — play_key က ပြန်ပေးတဲ့ token နဲ့ပဲ stream ပွင့်ပါတယ် (master key မရှိတော့ပါ) */
+    /* Player မဖွင့်ခင် server ကနေ ကိုယ်ပိုင် play key အရင် တောင်းပါတယ် — play_key က ပြန်ပေးတဲ့ token နဲ့ပဲ stream ပွင့်ပါတယ် (master key မရှိတော့ပါ)။
+       server ကား (baked AC0001/AC0002 အပါအဝင် catalog ကားတွေ) အားလုံး ဒီလမ်းကြောင်းကပဲ သွားပါတယ် — token မပါဘဲ video လုံးဝ မဖွင့်ပါ */
     function openPlayer(s){
       var serverTitle = !!(s.vmsg || bridgeVideoMsg(s));
-      if(serverTitle && BL_TOKEN){
-        blApi("play_key", {code:s.code}).then(function(r){
-          if(r && r.ok && r.video){
-            openPlayerNow(s, {url:STREAM_BASE + "/stream/" + BL_CHAT_ID + "/" + r.video + "?t=" + encodeURIComponent(r.token || ""), mode:r.mode || "preview"});
-          } else {
-            openPlayerNow(s, null);
-          }
-        }).catch(function(){ openPlayerNow(s, null); });
-        return;
-      }
+      if(serverTitle){ requestPlayKey(s, false); return; }
       openPlayerNow(s, null);
+    }
+    function requestPlayKey(s, retried){
+      blApi("play_key", {code:s.code}).then(function(r){
+        if(r && r.ok && r.video){
+          openPlayerNow(s, {url:STREAM_BASE + "/stream/" + BL_CHAT_ID + "/" + r.video + "?t=" + encodeURIComponent(r.token || ""), mode:r.mode || "preview"});
+          return;
+        }
+        if(r && r.error === "bad_session" && !retried){
+          /* session ပျက်နေရင် restore ပြန်လုပ်ပြီး play_key ကို တစ်ခါ ပြန်စမ်းပါတယ် */
+          restoreSession(function(ok){ if(ok) requestPlayKey(s, true); });
+          return;
+        }
+        /* token မရရင် တိတ်တိတ်ပဲ လက်လျှော့ပါတယ် — token မပါတဲ့ URL နဲ့ လုံးဝ မဖွင့်ပါ */
+      }).catch(function(){});
+    }
+    /* session restore — သိမ်းထားတဲ့ token နဲ့ state ပြန်ခေါ်ပါတယ်။ staff ဆိုရင် silent-signup လမ်းကြောင်းနဲ့ ပြန်ဝင်ပါတယ် */
+    function restoreSession(cb){
+      function finish(ok){ if(cb) cb(!!ok); }
+      function tryState(tok){
+        BL_TOKEN = tok;
+        blApi("state").then(function(r){
+          if(r && r.ok && r.state){ applyState(r.state); finish(true); }
+          else if(role !== "user"){ staffSilentSignup(function(ok2){ finish(ok2); }); }
+          else finish(false);
+        });
+      }
+      if(BL_TOKEN){ tryState(BL_TOKEN); return; }
+      var cs = tgCloud();
+      if(cs){
+        try{
+          cs.getItem("bl_token", function(err, tok){
+            var t = (!err && tok) ? String(tok).trim() : "";
+            if(t) tryState(t);
+            else if(role !== "user") staffSilentSignup(function(ok2){ finish(ok2); });
+            else finish(false);
+          });
+          return;
+        }catch(e){}
+      }
+      if(role !== "user"){ staffSilentSignup(function(ok2){ finish(ok2); }); return; }
+      finish(false);
     }
     function openPlayerNow(s, pk){
       s.views = (s.views || 0) + 1;   /* ကြည့်နှုန်း အစစ် — ဖွင့်ကြည့်တိုင်း count တက် */
       var dur = (s.mins||60)*60; /* series တစ်ခုလုံး — ဗီဒီယို ၁ ခု အစအဆုံး */
       var owned = pk ? (pk.mode === "full") : isOwned(s);   /* server play_key mode က ဆုံးဖြတ်ပါတယ် — "full" = အစအဆုံး၊ "preview" = ၅ မိနစ် cap */
       var playSrc = pk ? pk.url : (owned ? (s.video||"") : (s.previewVideo || s.video || ""));   /* မဝယ်ရသေးရင် Preview video သီးသန့် တင်ထားရင် အဲ့ဒါပဲ ဖွင့်ပါတယ် — မရှိရင် မူရင်း video ရဲ့ ပထမ ၅ မိနစ်သာ */
+      if(!pk && playSrc && playSrc.indexOf(STREAM_BASE) === 0) playSrc = "";   /* stream URL ကို play token မပါဘဲ ဘယ်လမ်းကြောင်းကမှ မဖွင့်ပါ */
       var isReal = !!playSrc;   /* တကယ့် video file ရှိတဲ့ ကား — <video> နဲ့ တိုက်ရိုက် play ပါတယ် */
       var saved = S.progress[s.id] ? Math.floor(dur * S.progress[s.id].pct/100) : 0;
       if(!owned && saved > 300) saved = 0;
@@ -1770,6 +1828,7 @@ else{tg.ready();tg.expand();}
       $("#playerWrap").innerHTML =
         '<div class="pstage protect" id="stage">'
         +   (isReal ? '<video id="realVid" src="'+playSrc+'" poster="'+s.img+'" playsinline preload="metadata" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;"></video>' : coverHTML(s))
+        +   '<div class="pguard" id="pGuard"></div>'
         +   '<div class="pshade"></div>'
         +   '<div class="ptop">'
         +     '<button class="pback" id="pBack" aria-label="နောက်သို့"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>'
@@ -1809,6 +1868,12 @@ else{tg.ready();tg.expand();}
       moveWatermark();
       syncLangUI();
       $("#pBack").addEventListener("click", closePlayer);
+      var pgr = $("#pGuard");
+      if(pgr) pgr.addEventListener("click", function(e){
+        e.stopPropagation();
+        pgr.classList.remove("on");
+        if(playerState && !playerState.playing) togglePlay();   /* နောက်ခံက ပြန်လာပြီး video ကို တစ်ခါ နှိပ်မှ ဖုံးထားတာ ပျောက်ပြီး ဆက် play ပါတယ် */
+      });
       $("#centerPlay").addEventListener("click", function(e){ e.stopPropagation(); togglePlay(); });
       $("#playBtn").addEventListener("click", togglePlay);
       $("#stage").addEventListener("click", function(e){
@@ -2026,6 +2091,22 @@ else{tg.ready();tg.expand();}
         toast("မျက်နှာပြင် ပြောင်းသွားလို့ video ကို ခေတ္တရပ်ထားပါတယ်");
       }
     });
+    /* Player + app နောက်ခံ ကာကွယ်မှု — app နောက်ခံ ရောက်သွားရင် (task switcher / screen record) video ကို ရပ်ပြီး အနက်ရောင် ဖုံးအုပ်ထားပါတယ်။
+       ပြန်လာရင် app ဖုံးထားတာပဲ ပျောက်ပြီး Player ဖုံးထားတာကတော့ user က video ကို တစ်ခါ နှိပ်မှ ပျောက် + ဆက် play ပါတယ် */
+    function blAppHidden(){
+      var ag = $("#appGuard"); if(ag) ag.classList.add("on");
+      if(playerState){
+        var pg = $("#pGuard"); if(pg) pg.classList.add("on");
+        if(playerState.playing) togglePlay();
+        var rv = $("#realVid"); if(rv){ try{ rv.pause(); }catch(e){} }
+      }
+    }
+    function blAppVisible(){
+      var ag = $("#appGuard"); if(ag) ag.classList.remove("on");
+    }
+    document.addEventListener("visibilitychange", function(){ if(document.hidden) blAppHidden(); else blAppVisible(); });
+    window.addEventListener("blur", blAppHidden);
+    window.addEventListener("focus", blAppVisible);
 
     /* ================= အသိပေးချက် (🔔) ================= */
     function unreadCount(){ return S.notifs.filter(function(n){ return !n.read; }).length; }
@@ -2331,7 +2412,7 @@ else{tg.ready();tg.expand();}
 
     /* ================= 💬 Comment sheet — TikTok ပုံစံ (အောက်မှာ ရေးရန် အကွက်) ================= */
     function openCommentsSheet(s){
-      BL_loadComments(s, function(){ openCommentsSheetNow(s); });   /* server comment list အရင် ဆွဲပြီးမှ sheet ဖွင့်ပါတယ် */
+      BL_loadComments(s, function(){ openCommentsSheetNow(s); }, true);   /* comment အပိုင်း ဖွင့်တိုင်း server list ကို အသစ် ပြန်ဆွဲပြီးမှ sheet ဖွင့်ပါတယ် */
     }
     function openCommentsSheetNow(s){
       var sheetReplyTo = null;   /* ဒီ sheet ထဲမှာ reply ပြန်နေတဲ့ comment {id, author} */
@@ -2353,11 +2434,13 @@ else{tg.ready();tg.expand();}
           var t = $("#pcText").value.trim();
           if(!t){ toast("Comment အရင် ရေးပါ"); return; }
           var pid = sheetReplyTo ? sheetReplyTo.id : null;
-          addSharedComment(s.id, S.account.username, t, pid);   /* shared store ထဲ ထည့်ပါတယ် — user တိုင်း မြင်ရပါမယ် */
+          addSharedComment(s.id, S.account.username, t, pid, function(ok){
+            /* server မှာ တကယ် မှတ်ပြီးမှ အောင်မြင် toast ပြပြီး thread တစ်ခုလုံး ပြန်ဆွဲပါတယ် */
+            toast(ok ? (pid ? "Reply ပို့ပြီးပါပြီ ✓" : "Comment ပို့ပြီးပါပြီ ✓") : "ပို့လို့ မရပါ — ပြန်စမ်းကြည့်ပါ");
+            draw();
+            var pc = $("#pCmt .pcount"); if(pc) pc.textContent = myNum(commentCount(s.id));
+          });
           sheetReplyTo = null;
-          toast(pid ? "Reply ပို့ပြီးပါပြီ ✓" : "Comment ပို့ပြီးပါပြီ ✓");
-          draw();
-          var pc = $("#pCmt .pcount"); if(pc) pc.textContent = myNum(commentCount(s.id));
         });
         /* Reply ခလုတ်များ — နှိပ်ရင် reply target သတ်မှတ်ပြီး input ကို focus လုပ်ပါတယ် */
         $$("#sheetBox [data-creply]").forEach(function(b){
@@ -2480,6 +2563,19 @@ else{tg.ready();tg.expand();}
 
     /* ================= Profile / Cover ပုံ — Telegram ပုံစံ Crop ================= */
     var cropState = null;
+    /* Profile ပုံကို အများဆုံး 256×256 အထိ လျှော့ပြီး server (profile_set) မှာ သိမ်းပါတယ် — နောက် login / ဖုန်း အသစ်မှာပါ အကောင့်နဲ့ လိုက်ပေါ်အောင် */
+    function syncProfileAvatar(srcCanvas){
+      try{
+        var max = 256, w = srcCanvas.width, h = srcCanvas.height;
+        var k = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        c.getContext("2d").drawImage(srcCanvas, 0, 0, c.width, c.height);
+        var url = c.toDataURL("image/jpeg", 0.85);
+        S.profile.avatar = url;
+        if(BL_TOKEN) blApi("profile_set", {avatar:url}).catch(function(){});
+      }catch(e){}
+    }
     function openCropSheet(dataUrl, type){
       var isAv = type === "avatar";
       var FW = isAv ? 260 : 320, FH = isAv ? 260 : 180;
@@ -2522,6 +2618,7 @@ else{tg.ready();tg.expand();}
           var k = OW/FW;
           ctx.drawImage(img, cropState.x*k, cropState.y*k, cropState.w*k, cropState.h*k);
           S.profile[type] = c.toDataURL("image/jpeg", 0.85);
+          if(isAv) syncProfileAvatar(c);   /* avatar ဆိုရင် 256px အောက် လျှော့ပြီး server မှာ သိမ်းပါတယ် */
           toast(isAv ? "Profile ပုံ ပြောင်းပြီးပါပြီ ✓" : "Cover photo ပြောင်းပြီးပါပြီ ✓");
         }catch(e){ toast("ပုံ ပြင်လို့ မရပါ — ထပ်စမ်းကြည့်ပါ"); }
         closeSheet(); cropState = null; renderMeUser();
@@ -2739,6 +2836,24 @@ else{tg.ready();tg.expand();}
     });
 
     var pendingPay = null, pendingShot = null;
+    /* ငွေချေ နံပါတ် — နှိပ်ရင် clipboard ထဲ copy ကူးပါတယ် (Telegram WebView အတွက် fallback ပါ ထည့်ထားပါတယ်) */
+    function copyPayNum(){
+      var num = "09751611093";
+      function done(){ toast("ဖုန်းနံပါတ် copy လုပ်ပြီးပါပြီ ✓ — " + num); }
+      function fallback(){
+        try{
+          var ta = document.createElement("textarea");
+          ta.value = num; ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta); ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          done();
+        }catch(e){ toast("နံပါတ် — " + num); }
+      }
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(num).then(done, fallback);
+      } else fallback();
+    }
     function openPayment(item, amount, onApprove, items){
       /* server "buy" အတွက် kind + codes — Pack ဆိုရင် ရွေးထားတဲ့ ကားတွေရဲ့ code၊ Monthly/Lifetime ဆိုရင် kind ပဲ */
       var kind = "pack";
@@ -2768,7 +2883,7 @@ else{tg.ready();tg.expand();}
         + '<button class="pmbtn on" data-pm="kpay"><span class="pmlogo kpay">KBZPay</span>KPay</button>'
         + '<button class="pmbtn" data-pm="wave"><span class="pmlogo wave">Wave</span>Wave Pay</button>'
         + '</div>'
-        + '<div class="paynum" id="payNumBox">KBZPay · 09751611093<br/><span style="font-size:13px;color:var(--muted);font-weight:600;">Nan May Hnin Phyu</span></div>'
+        + '<div class="paynum" id="payNumBox" style="cursor:pointer;">KBZPay · 09751611093<br/><span style="font-size:13px;color:var(--muted);font-weight:600;">Nan May Hnin Phyu</span></div>'
         + '<label class="uploadbox" id="ssBox"><input type="file" id="ssFile" accept="image/*" />📎 ငွေလွှဲ screenshot တင်ရန် နှိပ်ပါ<div id="ssName" style="margin-top:6px;color:var(--violet-soft);font-weight:700;"></div><img id="ssPrev" alt="တင်မယ့် screenshot" style="display:none;width:100%;max-height:230px;object-fit:contain;border-radius:10px;margin-top:10px;" /></label>'
         + '<div style="height:14px"></div>'
         + '<button class="btn" id="paySubmit" style="width:100%;justify-content:center;">တင်သွင်းမယ် — '+fmt(amount)+' Ks</button>'
@@ -2784,10 +2899,13 @@ else{tg.ready();tg.expand();}
           $("#payNumBox").innerHTML = PM_NUMS[b.getAttribute("data-pm")] + '<br/><span style="font-size:13px;color:var(--muted);font-weight:600;">Nan May Hnin Phyu</span>';
         });
       });
+      var pnb = $("#payNumBox");
+      if(pnb) pnb.addEventListener("click", function(){ copyPayNum(); });   /* နံပါတ် အကွက် နှိပ်ရင် copy ကူးပါတယ် */
       $("#payHelp").addEventListener("click", openHelp);
       $("#ssFile").addEventListener("change", function(){
         if(this.files && this.files[0]){
           $("#ssName").textContent = "✓ " + this.files[0].name;
+          var sbx = $("#ssBox"); if(sbx) sbx.classList.remove("need");
           var rd = new FileReader();
           rd.onload = function(){ pendingShot = rd.result; var im = $("#ssPrev"); if(im){ im.src = rd.result; im.style.display = "block"; } };
           rd.readAsDataURL(this.files[0]);
@@ -2795,6 +2913,13 @@ else{tg.ready();tg.expand();}
       });
       $("#payCancel").addEventListener("click", closeSheet);
       $("#paySubmit").addEventListener("click", function(){
+        if(!pendingShot){
+          /* screenshot မပါရင် လုံးဝ မတင်ပါ — "buy" API လည်း မခေါ်ပါ၊ attach အကွက်ကိုပဲ တုန်ခါ + မီးလင်း သတိပေးပါတယ် */
+          var sb = $("#ssBox");
+          if(sb){ sb.classList.remove("need"); void sb.offsetWidth; sb.classList.add("need"); }
+          toast("ငွေလွှဲ screenshot အရင် တင်ပါ");
+          return;
+        }
         var rec = {item:pendingPay.item, amount:pendingPay.amount, date:"အခု", status:"pending"};
         S.myPayments.unshift(rec);
         S.approvals.unshift({id:"a"+Date.now(), user:"သင် (နမူနာ user)", item:pendingPay.item, amount:pendingPay.amount, date:"အခု", method:pmSel, mine:true, rec:rec, onApprove:pendingPay.onApprove, shot:pendingShot});
