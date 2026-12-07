@@ -853,6 +853,40 @@ document.addEventListener('DOMContentLoaded',function(){
     function createAccount(u){
       S.account = {username:u, device:true, ref:makeRefCode(u)};   /* ဖုန်း ၁ လုံးနဲ့ ချိတ် + ကိုယ်ပိုင် referral code */
       if(!S.bonusGiven){ S.bonusGiven = true; S.coins += 5; syncCoins(); }   /* အကောင့် အသစ် ဆု +5 coin — တစ်ခါတည်းသာ */
+      saveAccountCloud();   /* အကောင့်ကို မှတ်ထားပါတယ် — နောက်တစ်ခါ ဝင်ရင် ထပ်ဖွင့်စရာ မလိုပါ */
+    }
+    /* ================= အကောင့် မှတ်ထားရန် — Telegram CloudStorage (Telegram ကိုယ်တိုင် သိမ်းပေးတဲ့ နေရာ) =================
+       အကောင့် ဖွင့်ပြီးရင် username ကို Telegram CloudStorage ထဲ သိမ်းပါတယ် — app ကို ပြန်ဖွင့်တာနဲ့
+       အကောင့် အလိုအလျောက် ပြန်ဝင်ပြီးသား ဖြစ်ပြီး gate form ထပ် မပေါ်တော့ပါ */
+    function tgCloud(){ try{ var w = window.Telegram && window.Telegram.WebApp; return (w && w.CloudStorage) ? w.CloudStorage : null; }catch(e){ return null; } }
+    function saveAccountCloud(){
+      var cs = tgCloud(); if(!cs || !S.account) return;
+      try{ cs.setItem("bl_account", S.account.username, function(){}); }catch(e){}
+    }
+    function restoreAccount(){
+      if(S.account || role!=="user") return;   /* Owner / Admin က အကောင့် မလိုဘဲ တန်း ဝင်လို့ရပါတယ် */
+      var cs = tgCloud();
+      if(cs){
+        try{
+          cs.getItem("bl_account", function(err, val){
+            var u = (!err && val) ? String(val).trim() : "";
+            if(u && !S.account && !validateUsername(u)){
+              S.account = {username:u, device:true, ref:makeRefCode(u)};
+              S.bonusGiven = true;   /* ပြန်ဝင်တဲ့ အကောင့် — signup ဆု +5 ကို ထပ်ခါထပ်ခါ မပေးပါ */
+              updateGate(); renderMe(); syncCoins();
+              toast("အကောင့် ပြန်ဝင်ပြီးပါပြီ ✓ — ထပ်ဖွင့်စရာ မလိုတော့ပါ");
+            }
+          });
+        }catch(e){}
+        return;
+      }
+      /* CloudStorage မရတဲ့ နေရာမှာ Telegram username ကနေ အကောင့် ပြန်ဖွင့်ပေးပါတယ် */
+      var cand = TG_USERNAME.replace(/[^a-zA-Z]/g, "");
+      if(cand.length >= 3 && !validateUsername(cand)){
+        S.account = {username:cand, device:true, ref:makeRefCode(cand)};
+        S.bonusGiven = true;
+        updateGate(); renderMe();
+      }
     }
     var curCat = "All", curCatD = "All";
     var currentSeries = null, playerState = null, playerTimer = null;
@@ -1343,6 +1377,14 @@ document.addEventListener('DOMContentLoaded',function(){
 
     /* ================= player ================= */
     function fmtTime(sec){ sec=Math.floor(sec); var m=Math.floor(sec/60), s=sec%60; return m+":"+(s<10?"0":"")+s; }
+    /* Preview မှာ seek bar က ပြရမယ့် စုစုပေါင်း အရှည် — သီးသန့် Preview video ရှိရင် သူ့အရှည် အတိအကျ၊ မရှိရင် ၅ မိနစ် (300s) အတိအကျပဲ ပြပါတယ်။
+       Video အပြည့် အရှည် (ဥပမာ ၉၃ မိနစ်) ကို bar မှာ လုံးဝ မပြပါ — bar အလွတ် နေရာ မကျန်ပါ */
+    function previewCap(){
+      if(!playerState) return 0;
+      if(!playerState.preview) return playerState.dur;
+      if(playerState.s.previewVideo) return playerState.dur;
+      return Math.min(300, playerState.dur);
+    }
     function pShowLoad(){ var el=$("#pLoad"); if(el) el.classList.add("on"); }
     function pHideLoad(){ var el=$("#pLoad"); if(el) el.classList.remove("on"); }
     var pLoadTimer=null;
@@ -1393,7 +1435,7 @@ document.addEventListener('DOMContentLoaded',function(){
         +   '</div>'
         +   '<div class="pbottom">'
         +     '<div class="seek" id="seek"><i id="seekFill" style="width:0%"></i><b id="seekDot" style="left:0%"></b></div>'
-        +     '<div class="ptime"><span id="tCur">0:00</span><span id="tTot">'+fmtTime(dur)+'</span></div>'
+        +     '<div class="ptime"><span id="tCur">0:00</span><span id="tTot">'+fmtTime(previewCap())+'</span></div>'
         +     '<div class="prow2">'
         +       '<button class="memberbtn" id="memberBtn">'+(S.plan==="lifetime"?"👑 Lifetime Member":S.plan==="monthly"?"📅 Monthly Member":"👑 Join Membership")+'</button>'
         +       '<span style="flex:1;"></span>'
@@ -1452,8 +1494,7 @@ document.addEventListener('DOMContentLoaded',function(){
       $("#seek").addEventListener("click", function(e){
         var r = this.getBoundingClientRect();
         var pct = Math.min(1, Math.max(0, (e.clientX - r.left)/r.width));
-        if(playerState.preview && !playerState.s.previewVideo) pct = Math.min(pct, 300/playerState.dur);   /* သီးသန့် Preview video ရှိရင် သူ့အရှည်အတိုင်းပဲ seek ရပါတယ် */
-        playerState.t = Math.floor(playerState.dur * pct); drawSeek();
+        playerState.t = Math.floor(previewCap() * pct); drawSeek();   /* Preview မှာ bar တစ်ခုလုံးက ၅ မိနစ်စာပဲမို့ seek ကလည်း အဲ့ဒီ အတိုင်းအတာထဲမှာပဲ ရပါတယ် */
         if(playerState.real){ var rv2=$("#realVid"); if(rv2){ try{ rv2.currentTime = playerState.t; }catch(err){} } }
         else pFlashLoad(500);
       });
@@ -1471,7 +1512,7 @@ document.addEventListener('DOMContentLoaded',function(){
             if(!playerState) return;
             if(isFinite(vid.duration) && vid.duration > 0){
               playerState.dur = Math.floor(vid.duration);
-              var tt = $("#tTot"); if(tt) tt.textContent = fmtTime(playerState.dur);
+              var tt = $("#tTot"); if(tt) tt.textContent = fmtTime(previewCap());   /* Preview ဆိုရင် စုစုပေါင်း အချိန်က ၅ မိနစ်ပဲ ပြပါတယ် — video အပြည့် အရှည် မပြပါ */
               if(playerState.t > 0 && playerState.t < playerState.dur){ try{ vid.currentTime = playerState.t; }catch(err){} }
               drawSeek();
             }
@@ -1521,13 +1562,14 @@ document.addEventListener('DOMContentLoaded',function(){
     }
     function drawSeek(){
       if(!playerState) return;
-      var pct = playerState.dur ? (playerState.t/playerState.dur*100) : 0;
+      var cap = previewCap();   /* Preview မှာ bar က ၅ မိနစ်စာပဲ — ၅ မိနစ် ပြည့်ရင် bar အပြည့် ဖြစ်ပါတယ် */
+      var pct = cap ? Math.min(100, playerState.t/cap*100) : 0;
       var f=$("#seekFill"), d=$("#seekDot"), c=$("#tCur");
       if(f) f.style.width = pct+"%";
       if(d) d.style.left = pct+"%";
       if(c) c.textContent = fmtTime(playerState.t);
       var s = playerState.s;
-      S.progress[s.id] = {pct:Math.round(pct)};
+      S.progress[s.id] = {pct:Math.round(playerState.dur ? playerState.t/playerState.dur*100 : 0)};   /* ဆက်ကြည့်ရန် progress ကတော့ video အပြည့် အရှည်နဲ့ တွက်ပါတယ် */
     }
     function togglePlay(){
       if(!playerState) return;
@@ -1848,6 +1890,7 @@ document.addEventListener('DOMContentLoaded',function(){
         var err = (!/^[A-Za-z]+$/.test(u)) ? "Username — English အက္ခရာပဲ ရပါတယ်" : validatePassword(p);
         if(err){ toast(err); return; }
         S.account = {username:u, device:true, ref:makeRefCode(u)};   /* ဒီ ဖုန်း ၁ လုံးနဲ့ ချိတ်ပြီး */
+        saveAccountCloud();   /* ပြန်ဝင်ထားတဲ့ အကောင့်ကိုလည်း မှတ်ထားပါတယ် */
         closeSheet();
         toast("Password အသစ် သတ်မှတ်ပြီးပါပြီ ✓ — ပြန်ဝင်ပြီးပါပြီ");
         updateGate();
@@ -2795,10 +2838,10 @@ document.addEventListener('DOMContentLoaded',function(){
     function renderMe(){
       syncHeader();
       $("#meUser").classList.toggle("hidden", role!=="user");
-      $("#meAdmin").classList.toggle("hidden", role!=="admin");
-      $("#meOwner").classList.toggle("hidden", role!=="owner");
+      $("#meAdmin").classList.toggle("hidden", !(role==="admin" || role==="owner"));   /* Owner က Admin panel ကိုပါ မြင်ရပါတယ် — panel နှစ်ခုလုံး ပြပါတယ် */
+      $("#meOwner").classList.toggle("hidden", role!=="owner");   /* Owner panel ကိုတော့ Owner ပဲ မြင်ရပါတယ် — Admin မမြင်ရပါ */
       if(role==="user") renderMeUser();
-      if(role==="admin") renderMeAdmin();
+      if(role==="admin" || role==="owner") renderMeAdmin();
       if(role==="owner") renderMeOwner();
     }
     function planBadge(){
@@ -3014,7 +3057,7 @@ document.addEventListener('DOMContentLoaded',function(){
         + '</div>'
         + '<div class="sec-head"><h2>📊 နေ့စဉ် ဝင်ငွေ (လွန် ၇ ရက်)</h2></div>'
         + '<div class="panel">' + revChartHTML() + '</div>'
-        + '<p style="color:var(--muted2);font-size:12.5px;margin-top:11px;">ငွေချေမှု approve ကို Admin တွေ လုပ်ပါတယ် — Owner panel မှာ မပြပါ။</p>'
+        + '<p style="color:var(--muted2);font-size:12.5px;margin-top:11px;">ငွေချေမှု approve အပါအဝင် Admin panel ကို အပေါ်မှာ မြင်ရပါတယ် — Owner က အဲ့ဒီကနေလည်း စီမံနိုင်ပါတယ်။</p>'
         + '<button class="admtoggle" data-ownt="ownAdminBox">🛠 Admin စီမံရန်<span class="sp"></span><span class="chev">⌄</span></button>'
         + '<div id="ownAdminBox" class="hidden compact">'
         + '<div id="ownAdmins">' + S.admins.map(function(a){
@@ -3100,7 +3143,7 @@ document.addEventListener('DOMContentLoaded',function(){
     /* ================= account-first gate — အကောင့် မရှိရင် app ထဲ ဝင်တာနဲ့ ဒီ form ပဲ အရင် ပြပါတယ် ================= */
     function updateGate(){
       var g = $("#gateOverlay"); if(!g) return;
-      g.classList.toggle("open", !S.account);
+      g.classList.toggle("open", !S.account && role==="user");   /* Owner / Admin ကို gate လုံးဝ မပိတ်ပါ — အကောင့် ဖွင့်စရာ မလိုဘဲ တန်း ဝင်လို့ရပါတယ် */
     }
     $("#gateCreate").addEventListener("click", function(){
       var u = $("#gateUser").value.trim(), p = $("#gatePass").value;
@@ -3122,6 +3165,7 @@ document.addEventListener('DOMContentLoaded',function(){
     renderBell();
     syncCoins();
     updateGate();   /* အကောင့် မရှိသေးရင် gate form ကို ပထမဆုံး screen အဖြစ် ဖွင့်ထားပါတယ် */
+    restoreAccount();   /* အကောင့် ဖွင့်ဖူးသူဆိုရင် မှတ်ထားတဲ့ အကောင့်ကို အလိုအလျောက် ပြန်ဝင်ပေးပါတယ် — ထပ်ဖွင့်စရာ မလိုပါ */
     </script>
   </body>
 </html>
