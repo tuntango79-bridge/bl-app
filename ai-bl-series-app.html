@@ -724,7 +724,7 @@ document.addEventListener('DOMContentLoaded',function(){
       monthlyActive: false,         /* Monthly plan ကို သီးသန့် ကိုင်ထားတာ — Lifetime ဝယ်ထားရင်လည်း Monthly ထပ်ဝယ်လို့ရပြီး တစ်ခုက တစ်ခုကို မပိတ်ပါ */
       packCredits: 0,               /* paid pack က ကျန်တဲ့ အခွင့်အရေး */
       exchCredits: 0,               /* coin 100 နဲ့ လဲထားတဲ့ 👻 credit */
-      owned: {"rabbit-escape":true},   /* ဝယ်ပြီး ဖွင့်ထားတဲ့ series — ထွက်ပြေးသွားတဲ့ယုန်ကလေး (AC0001) က အစကတည်းက ဖွင့်ထားပြီး */
+      owned: {},                    /* ဝယ်ပြီး ဖွင့်ထားတဲ့ series — အကောင့်အသစ်တိုင်း ဘာမှ မဝယ်ရသေးတဲ့ အခြေအနေက စပါတယ် (ဝယ်မှ S.owned ထဲ ထည့်ပါတယ်) */
       unlockedEp: {},               /* coin နဲ့ ဖွင့်ထားတဲ့ အပိုင်း "id:ep" */
       myList: {"only-you":true},
       progress: {},                 /* id -> {ep, pct} */
@@ -1355,7 +1355,8 @@ document.addEventListener('DOMContentLoaded',function(){
       s.views = (s.views || 0) + 1;   /* ကြည့်နှုန်း အစစ် — ဖွင့်ကြည့်တိုင်း count တက် */
       var dur = (s.mins||60)*60; /* series တစ်ခုလုံး — ဗီဒီယို ၁ ခု အစအဆုံး */
       var owned = isOwned(s);
-      var isReal = !!s.video;   /* တကယ့် video file ရှိတဲ့ ကား — <video> နဲ့ တိုက်ရိုက် play ပါတယ် */
+      var playSrc = owned ? (s.video||"") : (s.previewVideo || s.video || "");   /* မဝယ်ရသေးရင် Preview video သီးသန့် တင်ထားရင် အဲ့ဒါပဲ ဖွင့်ပါတယ် — မရှိရင် မူရင်း video ရဲ့ ပထမ ၅ မိနစ်သာ */
+      var isReal = !!playSrc;   /* တကယ့် video file ရှိတဲ့ ကား — <video> နဲ့ တိုက်ရိုက် play ပါတယ် */
       var saved = S.progress[s.id] ? Math.floor(dur * S.progress[s.id].pct/100) : 0;
       if(!owned && saved > 300) saved = 0;
       playerState = {s:s, t:saved, dur:dur, playing:false, speed:1, speedIdx:0, preview:!owned, expanded:false, real:isReal};
@@ -1365,7 +1366,7 @@ document.addEventListener('DOMContentLoaded',function(){
       var plSaveCount = Math.round(s.views/15) + (plInList?1:0);
       $("#playerWrap").innerHTML =
         '<div class="pstage protect" id="stage">'
-        +   (isReal ? '<video id="realVid" src="'+s.video+'" poster="'+s.img+'" playsinline preload="auto" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;"></video>' : coverHTML(s))
+        +   (isReal ? '<video id="realVid" src="'+playSrc+'" poster="'+s.img+'" playsinline preload="metadata" style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;"></video>' : coverHTML(s))
         +   '<div class="pshade"></div>'
         +   '<div class="ptop">'
         +     '<button class="pback" id="pBack" aria-label="နောက်သို့"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>'
@@ -1451,7 +1452,7 @@ document.addEventListener('DOMContentLoaded',function(){
       $("#seek").addEventListener("click", function(e){
         var r = this.getBoundingClientRect();
         var pct = Math.min(1, Math.max(0, (e.clientX - r.left)/r.width));
-        if(playerState.preview) pct = Math.min(pct, 300/playerState.dur);
+        if(playerState.preview && !playerState.s.previewVideo) pct = Math.min(pct, 300/playerState.dur);   /* သီးသန့် Preview video ရှိရင် သူ့အရှည်အတိုင်းပဲ seek ရပါတယ် */
         playerState.t = Math.floor(playerState.dur * pct); drawSeek();
         if(playerState.real){ var rv2=$("#realVid"); if(rv2){ try{ rv2.currentTime = playerState.t; }catch(err){} } }
         else pFlashLoad(500);
@@ -1478,6 +1479,19 @@ document.addEventListener('DOMContentLoaded',function(){
           vid.addEventListener("timeupdate", function(){
             if(!playerState) return;
             playerState.t = vid.currentTime;
+            /* Preview အခြေအနေ (မဝယ်ရသေး) + သီးသန့် Preview video မရှိရင် — မူရင်း video ကို ၅ မိနစ် (300s) ထက် ကျော်ကြည့်လို့ မရပါ */
+            if(playerState.preview && !playerState.s.previewVideo && playerState.t >= 300){
+              try{ vid.pause(); }catch(err){}
+              playerState.t = 300; playerState.playing = false;
+              var stp=$("#stage"), cpp=$("#centerPlay"), pbp=$("#playBtn");
+              if(stp) stp.classList.remove("playing");
+              if(cpp) cpp.style.display="grid";
+              if(pbp) pbp.innerHTML="▶ ဖွင့်မယ်";
+              drawSeek();
+              toast("Preview ပြီးပါပြီ — အစအဆုံး ကြည့်ဖို့ ဖွင့်ပါ");
+              openUnlockSheet(playerState.s);
+              return;
+            }
             drawSeek();
           });
           vid.addEventListener("ended", function(){
@@ -1490,6 +1504,7 @@ document.addEventListener('DOMContentLoaded',function(){
             if(pb2) pb2.innerHTML="▶ ဖွင့်မယ်";
             playerState.t = playerState.dur; drawSeek();
             var finS = playerState.s;
+            if(playerState.preview){ toast("Preview ပြီးပါပြီ — အစအဆုံး ကြည့်ဖို့ ဖွင့်ပါ"); openUnlockSheet(finS); return; }   /* Preview video ဆုံးတာနဲ့ ဝယ်ရန် sheet ပွင့်ပါတယ် — အစအဆုံး video ဆီ ဆက်မသွားပါ */
             toast("Series ပြီးပါပြီ ✓");
             var nx = nextSeries(finS);
             if(S.autoplay && nx){
@@ -1520,6 +1535,12 @@ document.addEventListener('DOMContentLoaded',function(){
       var stage=$("#stage"), cp=$("#centerPlay"), pb=$("#playBtn");
       if(playerState.real){
         var rv=$("#realVid");
+        if(playerState.playing && playerState.preview && !playerState.s.previewVideo && playerState.t >= 300){
+          playerState.playing = false;   /* Preview ၅ မိနစ် ပြည့်ပြီးသား အနေအထားမှာ ပြန် play နှိပ်ရင်လည်း မဖွင့်ပါ */
+          toast("Preview ပြီးပါပြီ — အစအဆုံး ကြည့်ဖို့ ဖွင့်ပါ");
+          openUnlockSheet(playerState.s);
+          return;
+        }
         if(playerState.playing){
           if(rv){
             var pr=rv.play();
@@ -1755,6 +1776,8 @@ document.addEventListener('DOMContentLoaded',function(){
         + '<div class="rowline"><div class="field" style="flex:1;"><label>အမျိုးအစား</label><select id="'+p+'Cat"><option>Romance</option><option>Drama</option><option>Fantasy</option><option>Office</option></select></div>'
         + '<div class="field" style="flex:1;"><label>ကြာချိန် (မိနစ်)</label><input id="'+p+'Eps" type="number" value="60" min="5" max="300" /></div></div>'
         + '<div class="field"><label>အကျဉ်းချုပ်</label><textarea id="'+p+'Syn" rows="2" placeholder="Series အကြောင်း အကျဉ်းချုပ်…"></textarea></div>'
+        + '<div class="field"><label>Video link — အစအဆုံး (ဝယ်ပြီးသူသာ ကြည့်ရ)</label><input id="'+p+'Vid" placeholder="https://…" /></div>'
+        + '<div class="field"><label>Preview video link (မဝယ်ရသေးသူ ကြည့်ရန်)</label><input id="'+p+'PVid" placeholder="https://…" /></div>'
         + '<button class="btn" id="'+p+'Add" style="width:100%;justify-content:center;">တင်မယ်</button>'
         + '</div>';
     }
@@ -1764,7 +1787,12 @@ document.addEventListener('DOMContentLoaded',function(){
         var en = $("#"+p+"En").value.trim(), my = $("#"+p+"My").value.trim();
         if(!en || !my){ toast("နာမည် နှစ်မျိုးလုံး ဖြည့်ပါ"); return; }
         var covers = ["ca1","ca2","ca3","ca4"];
-        SERIES.unshift({id:"s"+Date.now(), en:en, my:my, cat:$("#"+p+"Cat").value, mins:Math.max(5, parseInt($("#"+p+"Eps").value,10)||60), rating:"—", year:2026, cover:covers[SERIES.length%4], by:by, views:0, syn:$("#"+p+"Syn").value.trim()||"အကျဉ်းချုပ် မထည့်ရသေးပါ။"});
+        var vidUrl = ($("#"+p+"Vid") ? $("#"+p+"Vid").value.trim() : "");
+        var pvidUrl = ($("#"+p+"PVid") ? $("#"+p+"PVid").value.trim() : "");
+        var newS = {id:"s"+Date.now(), en:en, my:my, cat:$("#"+p+"Cat").value, mins:Math.max(5, parseInt($("#"+p+"Eps").value,10)||60), rating:"—", year:2026, cover:covers[SERIES.length%4], by:by, views:0, syn:$("#"+p+"Syn").value.trim()||"အကျဉ်းချုပ် မထည့်ရသေးပါ။"};
+        if(vidUrl) newS.video = vidUrl;              /* အစအဆုံး video — ဝယ်ပြီးသူသာ ဒီ link ကို ဖွင့်ခွင့်ရပါတယ် */
+        if(pvidUrl) newS.previewVideo = pvidUrl;    /* Preview video — မဝယ်ရသေးသူ ကြည့်တဲ့ သီးသန့် video */
+        SERIES.unshift(newS);
         pushNotif("🎬 Series အသစ် '"+en+"' တက်ပါပြီ — Preview အခမဲ့ ကြည့်လို့ရပါတယ်");
         toast("Series အသစ် တင်လိုက်ပါပြီ ✓");
         renderMe(); renderHome(); renderDiscover();
