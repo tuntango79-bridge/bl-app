@@ -688,7 +688,7 @@ document.addEventListener('DOMContentLoaded',function(){
        img:"https://jydbunzsrakxmdbpvzpr.supabase.co/functions/v1/stream/poster/-1004454040330/21?k=vXKIxb2Xl8VAv309HRpTofyZEzAgNRFTNJqJ-gnuqUI",
        video:"https://jydbunzsrakxmdbpvzpr.supabase.co/functions/v1/stream/stream/-1004454040330/20?k=vXKIxb2Xl8VAv309HRpTofyZEzAgNRFTNJqJ-gnuqUI",
        syn:"အိမ်ကနေ ထွက်ပြေးသွားတဲ့ ယုန်ကလေးရဲ့ စွန့်စားခန်း — တောထဲမှာ ကြုံရတဲ့ အန္တရာယ်တွေ၊ သူငယ်ချင်းအသစ်တွေနဲ့ အိမ်ပြန်လမ်းကို ရှာတဲ့ နှလုံးသားနွေးထွေးစရာ ဇာတ်လမ်း အစအဆုံး။"},
-      {id:"beyond-the-system", en:"စနစ်ကို ကျော်လွားခြင်း", my:"စနစ်ကို ကျော်လွားခြင်း", cat:"Drama", eps:1, rating:"—", year:2026, by:"owner",
+      {id:"beyond-the-system", en:"စနစ်ကိုကျော်လွှားခြင်း", my:"စနစ်ကိုကျော်လွှားခြင်း", cat:"Drama", eps:1, rating:"—", year:2026, by:"owner",
        img:"https://jydbunzsrakxmdbpvzpr.supabase.co/functions/v1/stream/poster/-1004454040330/23?k=vXKIxb2Xl8VAv309HRpTofyZEzAgNRFTNJqJ-gnuqUI",
        video:"https://jydbunzsrakxmdbpvzpr.supabase.co/functions/v1/stream/stream/-1004454040330/22?k=vXKIxb2Xl8VAv309HRpTofyZEzAgNRFTNJqJ-gnuqUI",
        syn:"Together mu မှ တင်ဆက်တဲ့ ဇာတ်လမ်း အစအဆုံး။"},
@@ -3161,6 +3161,42 @@ document.addEventListener('DOMContentLoaded',function(){
       renderMe();
     });
 
+    /* ================= အလိုအလျောက် catalog sync — app ပွင့်တာနဲ့ bridge catalog ကို ဆွဲပြီး Together mu က video အသစ်တွေကို သူ့ဘာသာ ထည့်ပေးပါတယ် ================= */
+    var BRIDGE_BASE = "https://jydbunzsrakxmdbpvzpr.supabase.co/functions/v1/stream";
+    var BRIDGE_KEY = "vXKIxb2Xl8VAv309HRpTofyZEzAgNRFTNJqJ-gnuqUI";
+    var BRIDGE_CHAT = "-1004454040330";
+    function bridgeVideoMsg(s){
+      if(s.vmsg) return s.vmsg;
+      var m = s.video ? /\/stream\/[^\/]+\/(\d+)/.exec(s.video) : null;
+      return m ? parseInt(m[1], 10) : null;
+    }
+    function syncCatalog(){
+      fetch(BRIDGE_BASE + "/catalog?k=" + BRIDGE_KEY).then(function(r){ return r.json(); }).then(function(data){
+        if(!data || !data.titles || !data.titles.length) return;
+        var known = {}, insertAt = 0;
+        SERIES.forEach(function(s, i){ var v = bridgeVideoMsg(s); if(v){ known[v] = true; insertAt = i + 1; } });
+        var added = [];
+        data.titles.forEach(function(t){
+          var vid = parseInt(t.video, 10);
+          if(!vid || known[vid]) return;   /* လက်ရှိ series ထဲ ရှိပြီးသား ကား (video msg id တူရင်) ထပ်မထည့်ပါ — အသစ်တွေ့မှ ထည့်ပါတယ် */
+          known[vid] = true;
+          var title = (t.title || "").trim();
+          var ns = {id:"bridge-" + vid, en:title, my:title, cat:"Drama", eps:1, rating:"—", year:2026, by:"owner", views:0, vmsg:vid,
+            video: BRIDGE_BASE + "/stream/" + BRIDGE_CHAT + "/" + vid + "?k=" + BRIDGE_KEY,
+            syn:"Together mu မှ တင်ဆက်တဲ့ ဇာတ်လမ်း အစအဆုံး။"};
+          if(t.poster) ns.img = BRIDGE_BASE + "/poster/" + BRIDGE_CHAT + "/" + parseInt(t.poster, 10) + "?k=" + BRIDGE_KEY;
+          if(t.duration) ns.mins = Math.max(1, Math.round(t.duration / 60));
+          added.push(ns);
+        });
+        if(!added.length) return;
+        /* ရှိပြီးသား တကယ့် ကားတွေရဲ့ နောက်မှာပဲ ဆက်ထည့်ပါတယ် — code အစဉ်အတိုင်း AC0003, AC0004… ဆက်သွားအောင် (မဝယ်ရင် owned မမှတ်ပါ — Preview ၅ မိနစ်ပဲ ရပါတယ်) */
+        SERIES.splice.apply(SERIES, [insertAt, 0].concat(added));
+        SERIES.forEach(function(s, i){ s.code = "AC" + ("000" + (i + 1)).slice(-4); });
+        added.forEach(function(s){ if(!s.en){ s.en = s.code; s.my = s.code; } });   /* catalog title "" ဖြစ်နေရင် code ပဲ ပြပါတယ် */
+        renderHome(); renderDiscover();
+      }).catch(function(){ /* catalog ဆွဲတာ မအောင်မြင်ရင် လက်ရှိ list အတိုင်းပဲ ပြပါတယ် — error စာ မပြပါ */ });
+    }
+
     /* ================= init ================= */
     ensureVoteMonth();
     renderHome();
@@ -3170,6 +3206,7 @@ document.addEventListener('DOMContentLoaded',function(){
     syncCoins();
     updateGate();   /* အကောင့် မရှိသေးရင် gate form ကို ပထမဆုံး screen အဖြစ် ဖွင့်ထားပါတယ် */
     restoreAccount();   /* အကောင့် ဖွင့်ဖူးသူဆိုရင် မှတ်ထားတဲ့ အကောင့်ကို အလိုအလျောက် ပြန်ဝင်ပေးပါတယ် — ထပ်ဖွင့်စရာ မလိုပါ */
+    syncCatalog();   /* bridge catalog ကို ဆွဲပြီး Together mu က video အသစ်တွေ ရှိရင် သူ့ဘာသာ ထည့်ပြပါတယ် */
     </script>
   </body>
 </html>
