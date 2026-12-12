@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=5")===-1){location.replace(location.pathname+"?v=5"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=6")===-1){location.replace(location.pathname+"?v=6"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -162,6 +162,8 @@ else{tg.ready();tg.expand();}
       .fyfeed::-webkit-scrollbar{display:none;}
       .fyitem{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden;background:#0a0514;user-select:none;-webkit-user-select:none;}
       .fyitem>img,.fyitem>.cover-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+      .fyitem>video.fyvid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:1;}
+      .fyitem .fyshade{z-index:2;}
       .fyitem .cover-art .ca-script{font-size:56px;}
       .fyshade{position:absolute;inset:0;background:linear-gradient(0deg,rgba(8,3,18,.92) 0%,rgba(8,3,18,.25) 42%,transparent 65%),linear-gradient(180deg,rgba(8,3,18,.35),transparent 30%);}
       .fybadge{position:absolute;top:14px;left:14px;background:var(--grad);color:#fff;font-size:11.5px;font-weight:800;padding:6px 12px;border-radius:999px;box-shadow:0 6px 16px rgba(168,85,247,.5);z-index:3;}
@@ -1824,6 +1826,7 @@ else{tg.ready();tg.expand();}
         }
         return '<div class="fyitem protect" data-fyid="'+s.id+'">'
           + coverHTML(s)
+          + '<video class="fyvid" playsinline muted loop preload="none"></video>'
           + '<div class="fyshade"></div>'
           + '<div class="fypause"><span><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg></span></div>'
           + '<span class="fywm">User ID: '+USER_ID+'</span>'
@@ -1845,6 +1848,15 @@ else{tg.ready();tg.expand();}
       setupFyObserver();
     }
     document.addEventListener("click", function(e){
+      var fyi = e.target.closest(".fyitem");
+      if(fyi && !e.target.closest("button")){
+        var fv = fyi.querySelector("video.fyvid");
+        if(fv && fv.src){
+          if(fv.paused){ fv.muted=false; fv.play().catch(function(){}); fyi.classList.remove("paused"); }
+          else { fv.pause(); fyi.classList.add("paused"); }
+        } else { fyPlay(fyi); }
+        return;
+      }
       var fm = e.target.closest("[data-fymore]");
       if(fm){ var fid = fm.getAttribute("data-fymore"); fyExpanded[fid] = !fyExpanded[fid]; renderForYouKeep(); return; }
       var fc = e.target.closest("[data-fycmt]");
@@ -1886,6 +1898,20 @@ else{tg.ready();tg.expand();}
     }
     /* For You — မြင်ရတဲ့ item ကို play ခလုတ် နှိပ်စရာ မလိုဘဲ တန်း play (TikTok ပုံစံ) */
     var fyObserver = null;
+    var fyKeyCache = {};
+    function fyPlay(item){
+      var s = seriesById(item.getAttribute("data-fyid")); if(!s) return;
+      var v = item.querySelector("video.fyvid"); if(!v) return;
+      if(v.src){ v.play().catch(function(){}); return; }
+      if(fyKeyCache[s.id]){ v.src = fyKeyCache[s.id]; v.play().catch(function(){}); return; }
+      blApi("play_key", {code:s.code}).then(function(r){
+        if(r && r.ok && r.video){
+          var url = STREAM_BASE + "/stream/" + BL_CHAT_ID + "/" + r.video + "?t=" + encodeURIComponent(r.token || "");
+          fyKeyCache[s.id] = url; v.src = url;
+          if(item.classList.contains("playing")) v.play().catch(function(){});
+        }
+      }).catch(function(){});
+    }
     function setupFyObserver(){
       var feed = $("#fyFeed"); if(!feed) return;
       if(fyObserver) fyObserver.disconnect();
@@ -1894,9 +1920,10 @@ else{tg.ready();tg.expand();}
       fyObserver = new IntersectionObserver(function(entries){
         entries.forEach(function(en){
           if(en.intersectionRatio >= 0.55){
-            items.forEach(function(it){ if(it!==en.target) it.classList.remove("playing"); });
+            items.forEach(function(it){ if(it!==en.target){ it.classList.remove("playing"); var ov=it.querySelector("video.fyvid"); if(ov) ov.pause(); } });
             en.target.classList.remove("paused");
             en.target.classList.add("playing");
+            fyPlay(en.target);
           }
         });
       }, {root: feed, threshold: [0.55]});
@@ -2166,6 +2193,7 @@ else{tg.ready();tg.expand();}
       openPlayerNow(s, null);
     }
     function requestPlayKey(s, retried){
+      if(!retried) toast("ဖွင့်နေပါတယ်...");
       blApi("play_key", {code:s.code}).then(function(r){
         if(r && r.ok && r.video){
           openPlayerNow(s, {url:STREAM_BASE + "/stream/" + BL_CHAT_ID + "/" + r.video + "?t=" + encodeURIComponent(r.token || ""), mode:r.mode || "preview"});
@@ -2176,8 +2204,8 @@ else{tg.ready();tg.expand();}
           restoreSession(function(ok){ if(ok) requestPlayKey(s, true); });
           return;
         }
-        /* token မရရင် တိတ်တိတ်ပဲ လက်လျှော့ပါတယ် — token မပါတဲ့ URL နဲ့ လုံးဝ မဖွင့်ပါ */
-      }).catch(function(){});
+        toast("ဖွင့်မရပါ — အကောင့် ပြန်ဝင်ကြည့်ပါ");
+      }).catch(function(){ toast("ဖွင့်မရပါ — internet စစ်ကြည့်ပါ"); });
     }
     /* session restore — သိမ်းထားတဲ့ token နဲ့ state ပြန်ခေါ်ပါတယ်။ staff ဆိုရင် silent-signup လမ်းကြောင်းနဲ့ ပြန်ဝင်ပါတယ် */
     function restoreSession(cb){
