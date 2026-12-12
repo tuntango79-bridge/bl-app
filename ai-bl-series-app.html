@@ -318,6 +318,7 @@ else{tg.ready();tg.expand();}
       .adminrow{display:flex;align-items:center;gap:11px;background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:9px;}
       .mini{padding:8px 15px;border-radius:999px;font-size:13px;font-weight:700;min-height:38px;}
       .mini.approve{background:rgba(61,220,151,.16);color:#8ff5c8;border:1px solid rgba(61,220,151,.4);}
+      .mini.approve:disabled,#shotApprove:disabled{opacity:.35;cursor:not-allowed;}
       .mini.reject{background:rgba(251,113,133,.13);color:#ffb3c0;border:1px solid rgba(251,113,133,.35);}
       .mini.del{background:rgba(251,113,133,.13);color:#ffb3c0;border:1px solid rgba(251,113,133,.35);}
       .vote-row{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:15px;padding:11px 13px;margin-bottom:10px;}
@@ -991,12 +992,307 @@ else{tg.ready();tg.expand();}
       var _tgw2 = window.Telegram && window.Telegram.WebApp;
       if(_tgw2 && _tgw2.initDataUnsafe && _tgw2.initDataUnsafe.start_param) REFERRAL_IN = String(_tgw2.initDataUnsafe.start_param).trim();
     }catch(e){}
+
+    /* ================= HYBRID — device ချည်တာ + platform ခွဲကြည့်တာ + BackButton ================= */
+    var BL_APK_URL = "https://github.com/tuntango79-bridge/bl-app/raw/main/CLOUD-NINE.apk";
+    function blSurface(){
+      try{
+        var w = window.Telegram && window.Telegram.WebApp;
+        var p = (w && w.platform) ? String(w.platform).toLowerCase() : "";
+        if(p === "ios") return "ios";
+        if(p === "android") return "android";
+        if(p === "android-app") return "android-app";
+      }catch(e){}
+      return "other";
+    }
+    var BL_DEVICE_SECRET = null, BL_DEVICE_HASH_P = null, BL_DEVICE_LOCKED = false, BL_LOCK_CHECK_AT = 0;
+    function blDeviceSecret(){
+      if(BL_DEVICE_SECRET) return BL_DEVICE_SECRET;
+      try{
+        var v = localStorage.getItem("bl_device_secret");
+        if(v && /^[0-9a-f]{32}$/i.test(v)){ BL_DEVICE_SECRET = v.toLowerCase(); return BL_DEVICE_SECRET; }
+      }catch(e){}
+      var hex = "";
+      try{
+        var a = new Uint8Array(16);
+        window.crypto.getRandomValues(a);
+        for(var i=0;i<a.length;i++) hex += ("0" + a[i].toString(16)).slice(-2);
+      }catch(e){ hex = ""; }
+      while(hex.length < 32) hex += Math.floor(Math.random()*16).toString(16);
+      BL_DEVICE_SECRET = hex.slice(0,32);
+      try{ localStorage.setItem("bl_device_secret", BL_DEVICE_SECRET); }catch(e){}
+      return BL_DEVICE_SECRET;
+    }
+    /* crypto.subtle မရတဲ့ နေရာမှာသာ သုံးတဲ့ fallback — SHA-256 မဟုတ်ပါ၊ ဒါပေမဲ့ secret တူရင် hash အမြဲ တူပါတယ် (stable) */
+    function blFallbackHash(str){
+      var out = "", h1 = 0x811c9dc5, h2 = 0x01000193;
+      for(var r=0;r<8;r++){
+        for(var i=0;i<str.length;i++){
+          var c = str.charCodeAt(i) + r;
+          h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+          h2 = Math.imul(h2 + c, 0x85ebca6b) >>> 0;
+        }
+        out += ("0000000" + h1.toString(16)).slice(-8);
+      }
+      return out.slice(0,64);
+    }
+    function blDeviceHash(){
+      if(BL_DEVICE_HASH_P) return BL_DEVICE_HASH_P;
+      var sec = blDeviceSecret();
+      try{
+        if(window.crypto && crypto.subtle && crypto.subtle.digest && window.TextEncoder){
+          BL_DEVICE_HASH_P = crypto.subtle.digest("SHA-256", new TextEncoder().encode(sec)).then(function(buf){
+            var b = new Uint8Array(buf), hex = "";
+            for(var i=0;i<b.length;i++) hex += ("0" + b[i].toString(16)).slice(-2);
+            return hex;
+          }).catch(function(){ return blFallbackHash(sec); });
+        }
+      }catch(e){}
+      if(!BL_DEVICE_HASH_P) BL_DEVICE_HASH_P = Promise.resolve(blFallbackHash(sec));
+      return BL_DEVICE_HASH_P;
+    }
+    /* OK တစ်ခုတည်းပါတဲ့ modal — တန်းစီပြီး တစ်ခုချင်း ပြပါတယ် */
+    var blModalQueue = [], blModalOpen = false;
+    function blShowModal(text, onOk){
+      blModalQueue.push({text:text, onOk:onOk || null});
+      if(!blModalOpen) blNextModal();
+    }
+    function blNextModal(){
+      var item = blModalQueue.shift();
+      if(!item){ blModalOpen = false; blSyncBack(); return; }
+      blModalOpen = true;
+      var ov = document.createElement("div");
+      ov.id = "blModal"; ov.className = "approvalnotice"; ov.style.zIndex = "320";
+      ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true");
+      ov.innerHTML = '<div class="apn-card"><h2>' + esc(item.text) + '</h2>'
+        + '<button class="btn gold" id="blModalOk" style="width:100%;justify-content:center;">OK</button></div>';
+      document.body.appendChild(ov);
+      blSyncBack();
+      document.getElementById("blModalOk").addEventListener("click", function(){
+        if(ov.parentNode) ov.parentNode.removeChild(ov);
+        blModalOpen = false;
+        if(item.onOk) item.onOk();
+        blNextModal();
+        blSyncBack();
+      });
+    }
+    function blShowDeviceLocked(){
+      BL_DEVICE_LOCKED = true;
+      if(document.getElementById("blLockModal")){ blSyncBack(); return; }
+      var ov = document.createElement("div");
+      ov.id = "blLockModal"; ov.className = "approvalnotice"; ov.style.zIndex = "340";
+      ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true");
+      ov.innerHTML = '<div class="apn-card"><h2>တခြားဖုန်းမှာ ဝင်ထားတယ်။ Admin ကို ပြောပါ။</h2>'
+        + '<button class="btn gold" id="blLockOk" style="width:100%;justify-content:center;">OK</button></div>';
+      document.body.appendChild(ov);
+      blSyncBack();
+      document.getElementById("blLockOk").addEventListener("click", function(){
+        if(ov.parentNode) ov.parentNode.removeChild(ov);   /* OK က modal ပဲ ပိတ်ပါတယ် — app က ပိတ်ထားဆဲပါ */
+        blSyncBack();
+      });
+    }
+    /* device_locked ဖြစ်နေရင် ဘာနှိပ်နှိပ် modal ပြန်ပေါ်ပြီး app သုံးမရပါ */
+    document.addEventListener("click", function(e){
+      if(!BL_DEVICE_LOCKED) return;
+      if(e.target.closest && e.target.closest("#blLockModal")) return;
+      e.preventDefault(); e.stopPropagation();
+      blShowDeviceLocked();
+    }, true);
+    /* Admin က ဖြုတ်ပေးပြီးရင် app ထဲ ပြန်ဝင်လာတာနဲ့ state ပြန်စစ်ပြီး ပိတ်ထားတာ အလိုအလျောက် ပွင့်ပါတယ် */
+    function blLockRecheck(){
+      if(!BL_DEVICE_LOCKED || !BL_TOKEN) return;
+      var now = Date.now();
+      if(now - BL_LOCK_CHECK_AT < 3000) return;
+      BL_LOCK_CHECK_AT = now;
+      refreshState();
+    }
+    document.addEventListener("visibilitychange", function(){ if(!document.hidden) blLockRecheck(); });
+    window.addEventListener("focus", blLockRecheck);
+    function blHandleApiResult(action, r){
+      if(r && r.error === "device_locked"){ blShowDeviceLocked(); return; }
+      var devAction = {signup:1, login:1, state:1, play_key:1, deliver:1}[action];
+      if(r && r.ok && devAction && BL_DEVICE_LOCKED){
+        BL_DEVICE_LOCKED = false;
+        var ov = document.getElementById("blLockModal");
+        if(ov && ov.parentNode) ov.parentNode.removeChild(ov);
+        blSyncBack();
+      }
+    }
+    /* ---- platform ခွဲ — အစအဆုံး ကြည့်ရန် ---- */
+    function blAndroidSheet(){
+      openSheet('<h3>အစအဆုံး ကြည့်ဖို့ App download လုပ်ပါ</h3>'
+        + '<button class="btn gold" id="blApkDl" style="width:100%;justify-content:center;margin-top:14px;">App download လုပ်မယ်</button>'
+        + '<button class="btn ghost" id="blApkClose" style="width:100%;justify-content:center;margin-top:9px;">ပိတ်မယ်</button>');
+      $("#blApkClose").addEventListener("click", closeSheet);
+      $("#blApkDl").addEventListener("click", function(){
+        try{
+          var w = window.Telegram && window.Telegram.WebApp;
+          if(w && w.openLink){ w.openLink(BL_APK_URL); return; }
+        }catch(e){}
+        window.open(BL_APK_URL, "_blank");
+      });
+    }
+    function blDeliver(s){
+      blApi("deliver", {code:s.code}).then(function(r){
+        if(r && r.ok) blShowModal("Bot က ပို့လိုက်ပြီ။ Telegram chat မှာ ကြည့်ပါ။");
+        else if(r && r.error === "rate_limited") blShowModal("ပို့ထားပြီးပြီ။ Chat မှာ ကြည့်ပါ။");
+        else if(r && r.error === "device_locked"){}   /* lock modal က blApi က ပြပြီးပါပြီ */
+        else if(r && (r.error === "bot_not_configured" || r.error === "not_owned")) blShowModal("ပို့လို့ မရသေးပါ။ Admin ကို ပြောပါ။");
+        else blShowModal("ပို့လို့ မရသေးပါ။ Admin ကို ပြောပါ။");
+      });
+    }
+    function blFullWatch(s){
+      var surf = blSurface();
+      if(surf === "android-app"){ openPlayer(s); return; }
+      if(surf === "android"){ blAndroidSheet(); return; }
+      if(surf === "ios"){ blDeliver(s); return; }
+      blShowModal("အစအဆုံး ကြည့်ဖို့ ဖုန်း App သုံးပါ");
+    }
+    function blPreviewEnded(s){
+      if(isOwned(s)) blFullWatch(s);   /* ဖွင့်ထားပြီးသားဆို platform အလိုက် လမ်းကြောင်း */
+      else openUnlockSheet(s);         /* မဖွင့်ရသေးရင် ဝယ်ရန် sheet အရင်အတိုင်း */
+    }
+    function blAfterUnlock(s, autoWatch){
+      blShowModal("ဖွင့်ပြီးပြီ: " + (s.en || s.code || ""), function(){
+        if(autoWatch || blSurface() !== "android-app") blFullWatch(s);
+        else openDetail(s.id);
+      });
+    }
+    /* ---- approve မြင်ပြီး မှတ်ရန် (localStorage) ---- */
+    function blSeenApprovals(){
+      try{
+        var a = JSON.parse(localStorage.getItem("bl_seen_approvals") || "[]");
+        return (a && a.length != null) ? a.map(String) : [];
+      }catch(e){ return []; }
+    }
+    function blIsSeenApproval(id){
+      return blSeenApprovals().indexOf(String(id)) >= 0 || !!BL_CELEBRATED[String(id)];
+    }
+    function blMarkSeenApproval(id){
+      if(id == null || id === "") return;
+      var a = blSeenApprovals();
+      if(a.indexOf(String(id)) < 0) a.push(String(id));
+      try{ localStorage.setItem("bl_seen_approvals", JSON.stringify(a)); }catch(e){}
+    }
+    /* ---- BackButton + APK bridge ---- */
+    function blCurrentView(){
+      var v = document.querySelector(".view.active");
+      return v ? v.id.replace("view-", "") : "home";
+    }
+    function blIsOpen(id){ var el = document.getElementById(id); return !!(el && el.classList.contains("open")); }
+    function blBackWouldAct(){
+      if(document.getElementById("blLockModal") || document.getElementById("blModal") || document.getElementById("approvalNotice")) return true;
+      if(blIsOpen("sheetBg") || blIsOpen("playerOverlay") || blIsOpen("selectOverlay") || blIsOpen("paidOverlay") || blIsOpen("detailOverlay")) return true;
+      if(blIsOpen("gateOverlay")) return false;
+      return blCurrentView() !== "home";
+    }
+    function blSyncBack(){
+      try{
+        var w = window.Telegram && window.Telegram.WebApp;
+        if(w && w.BackButton){ if(blBackWouldAct()) w.BackButton.show(); else w.BackButton.hide(); }
+      }catch(e){}
+    }
+    function blBackHandler(){
+      var b;
+      if((b = document.querySelector("#blLockModal #blLockOk"))){ b.click(); return true; }
+      if((b = document.querySelector("#blModal #blModalOk"))){ b.click(); return true; }
+      if((b = document.querySelector("#approvalNotice #apnOk"))){ b.click(); return true; }
+      if(blIsOpen("sheetBg")){ closeSheet(); blSyncBack(); return true; }
+      if(blIsOpen("playerOverlay")){ closePlayer(); blSyncBack(); return true; }
+      if(blIsOpen("selectOverlay")){ closeSelect(); blSyncBack(); return true; }
+      if(blIsOpen("paidOverlay")){ closePaid(); blSyncBack(); return true; }
+      if(blIsOpen("detailOverlay")){ closeDetail(); blSyncBack(); return true; }
+      if(blIsOpen("gateOverlay")) return false;
+      if(blCurrentView() !== "home"){ goto("home"); blSyncBack(); return true; }
+      return false;
+    }
+    window.__blBack = blBackHandler;
+    window.__blCanGoHome = function(){ return blBackWouldAct(); };
+    try{
+      var _tgbb = window.Telegram && window.Telegram.WebApp;
+      if(_tgbb && _tgbb.BackButton && _tgbb.BackButton.onClick) _tgbb.BackButton.onClick(blBackHandler);
+    }catch(e){}
+    try{
+      if(window.MutationObserver){
+        var _blMo = new MutationObserver(function(){ blSyncBack(); });
+        ["sheetBg","playerOverlay","detailOverlay","paidOverlay","selectOverlay","gateOverlay"].forEach(function(id){
+          var el = document.getElementById(id);
+          if(el) _blMo.observe(el, {attributes:true, attributeFilter:["class"]});
+        });
+        $$(".view").forEach(function(v){ _blMo.observe(v, {attributes:true, attributeFilter:["class"]}); });
+        _blMo.observe(document.body, {childList:true});
+      }
+    }catch(e){}
+    blSyncBack();
+    /* ---- Admin — ဖုန်း ချည်တာ ဖြုတ်ရန် ---- */
+    var BL_DEVRESET_USER = "", BL_DEVRESET_MSG = "", BL_DEVRESET_CONFIRM = false;
+    function blAdminDeviceResetHTML(){
+      return '<div class="panel" style="margin-top:13px;">'
+        + '<h3 style="margin:0 0 10px;">📱 ဖုန်း ချည်တာ ဖြုတ်ရန်</h3>'
+        + '<div class="field"><label>Username</label><input id="admDevUser" placeholder="Username ထည့်ပါ" autocomplete="off" value="' + esc(BL_DEVRESET_USER).replace(/"/g, "&quot;") + '" /></div>'
+        + '<button class="btn ghost" id="admDevBtn" style="width:100%;justify-content:center;">ဖုန်း ချည်တာ ဖြုတ်မယ်</button>'
+        + '<div id="admDevMsg" style="font-size:13px;color:var(--muted);margin-top:10px;line-height:1.6;">' + esc(BL_DEVRESET_MSG) + '</div>'
+        + '<button class="btn gold' + (BL_DEVRESET_CONFIRM ? "" : " hidden") + '" id="admDevConfirm" style="width:100%;justify-content:center;margin-top:10px;">သေချာတယ် — ဖြုတ်မယ်</button>'
+        + '</div>';
+    }
+    function blBindAdminDeviceReset(){
+      var inp = $("#admDevUser"), btn = $("#admDevBtn"), cfm = $("#admDevConfirm"), msg = $("#admDevMsg");
+      if(!inp || !btn) return;
+      function setMsg(t){ BL_DEVRESET_MSG = t; if(msg) msg.textContent = t; }
+      inp.addEventListener("input", function(){ BL_DEVRESET_USER = inp.value; });
+      btn.addEventListener("click", function(){
+        var u = inp.value.trim(); BL_DEVRESET_USER = u;
+        if(!u){ toast("Username ဖြည့်ပါ"); return; }
+        BL_DEVRESET_CONFIRM = false;
+        if(cfm) cfm.classList.add("hidden");
+        setMsg("စစ်နေတယ်…");
+        blApi("device_info", {username:u}).then(function(r){
+          if(r && r.ok){
+            var info = r.info || r;
+            var when = "";
+            if(info.reset_at){
+              var ra = info.reset_at;
+              if(typeof ra === "number") when = new Date(ra > 1e12 ? ra : ra*1000).toLocaleDateString();
+              else when = String(ra);
+            }
+            setMsg("ချည်ထား: " + (info.bound ? "ဟုတ်" : "မဟုတ်") + " · ဖြုတ်ပြီး: " + myNum(info.resets || 0) + " ခါ" + (when ? " · " + when : ""));
+            BL_DEVRESET_CONFIRM = true;
+            if(cfm) cfm.classList.remove("hidden");
+          } else {
+            setMsg("စစ်လို့ မရပါ — Username စစ်ပါ");
+          }
+        });
+      });
+      if(cfm) cfm.addEventListener("click", function(){
+        var u = inp.value.trim(); BL_DEVRESET_USER = u;
+        if(!u){ toast("Username ဖြည့်ပါ"); return; }
+        blApi("device_reset", {username:u}).then(function(r){
+          if(r && r.ok){
+            BL_DEVRESET_CONFIRM = false;
+            cfm.classList.add("hidden");
+            setMsg("ဖြုတ်ပြီးပြီ ✓");
+            toast("ဖြုတ်ပြီးပြီ ✓");
+          } else if(r && r.error === "reset_limit"){
+            setMsg("တစ်လ တစ်ခါပဲ ရတယ်");
+          } else {
+            setMsg("မအောင်မြင်ပါ — ပြန်စမ်းကြည့်ပါ");
+          }
+        });
+      });
+    }
     function blApi(action, extra){
       var body = {action:action};
       if(BL_TOKEN) body.token = BL_TOKEN;
       if(extra){ for(var k in extra) body[k] = extra[k]; }
-      return fetch(API_BASE, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)})
-        .then(function(r){ return r.json(); })
+      var needDev = {signup:1, login:1, state:1, play_key:1, deliver:1}[action];
+      var prep = needDev ? blDeviceHash().then(function(h){
+        if(body.surface == null) body.surface = blSurface();
+        if(body.device_hash == null) body.device_hash = h;
+      }) : Promise.resolve();
+      return prep.then(function(){
+        return fetch(API_BASE, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+      }).then(function(r){ return r.json(); })
+        .then(function(r){ blHandleApiResult(action, r); return r; })
         .catch(function(){ return null; });
     }
     function saveTokenCloud(){
@@ -1093,10 +1389,12 @@ else{tg.ready();tg.expand();}
         if(r && r.error === "username_taken"){
           blApi("login", {username:u, password:p}).then(function(r2){
             if(r2 && r2.ok){ enter(r2); return; }
+            if(r2 && r2.error === "device_locked"){ fail("တခြားဖုန်းမှာ ဝင်ထားတယ်။ Admin ကို ပြောပါ။"); return; }
             fail("ဒီ Username သုံးပြီးသားပါ");
           });
           return;
         }
+        if(r && r.error === "device_locked"){ fail("တခြားဖုန်းမှာ ဝင်ထားတယ်။ Admin ကို ပြောပါ။"); return; }
         if(r && r.error === "password_rule"){ fail(validatePassword(p) || "Password — အက္ခရာ၊ နံပါတ်၊ #$@ တစ်ခု လိုပါတယ်"); return; }
         if(r){ fail(validateUsername(u) || "ဒီ Username သုံးပြီးသားပါ"); return; }
         /* server လုံးဝ မရရင် (network) — မူရင်း local အကောင့် ဖွင့်နည်းနဲ့ ဆက်ဝင်ပါတယ် */
@@ -1153,18 +1451,22 @@ else{tg.ready();tg.expand();}
           if($("#view-plans") && $("#view-plans").classList.contains("active")) renderPlans();
         }
         list.forEach(function(p){
-          if(!p || (p.kind !== "monthly" && p.kind !== "lifetime")) return;
-          if(p.status !== "approved") return;
-          var pid = String(p.id);
-          if(BL_CELEBRATED[pid]) return;
-          BL_CELEBRATED[pid] = true;
-          saveCelebratedCloud();
-          showApprovalNotice(p.kind, {onApprove:function(){ refreshState(); }});
+          if(!p || p.status !== "approved") return;
+          var pid = (p.id != null) ? String(p.id) : "";
+          if(pid && blIsSeenApproval(pid)) return;
+          var kind = (p.kind === "monthly" || p.kind === "lifetime") ? p.kind : "pack";
+          var text = "";
+          if(kind === "pack"){
+            var names = (p.codes || []).map(function(c){ var sv = seriesByCode(c); return sv ? sv.en : String(c); });
+            text = "ဝယ်ထားတဲ့ ကား ရပါပြီ: " + (names.length ? names.join(", ") : purchaseLabel(p));
+          }
+          showApprovalNotice(kind, {pid:pid, text:text, onApprove:function(){ refreshState(); }});
         });
       }).catch(function(){});
     }
     /* Admin panel — approve စာရင်းကို server ကနေ ဆွဲပါတယ် (staff သာ) */
     var BL_ADM_LOADED = false;
+    var BL_VIEWED_SHOTS = {};   /* Admin က အကြီး ဖွင့်ကြည့်ပြီးသား purchase id တွေ — ကြည့်ပြီးမှ Approve နှိပ်ရပါတယ် */
     function loadAdminPurchases(){
       if(!BL_TOKEN || !(role === "admin" || role === "owner")) return;
       blApi("admin_purchases").then(function(r){
@@ -1175,7 +1477,7 @@ else{tg.ready();tg.expand();}
         S.approvals = list.filter(function(p){ return !p.status || p.status === "pending"; }).map(function(p){
           return {id:String(p.id), user:p.username || p.user || "", item:purchaseLabel(p), amount:p.amount || 0,
             date:(p.date || (p.ts ? cmtWhen(cmtNormTs(p.ts)) : "အခု")), method:p.method || "kpay",
-            shot:p.screenshot || "", server:true, kind:p.kind || "", codes:p.codes || [], mine:false};
+            shot:blSafeShot(p.screenshot), server:true, kind:p.kind || "", codes:(Array.isArray(p.codes) ? p.codes : (p.codes ? [p.codes] : [])), mine:false};
         });
         if($("#view-me") && $("#view-me").classList.contains("active")) renderMe();
       }).catch(function(){});
@@ -1218,6 +1520,8 @@ else{tg.ready();tg.expand();}
               if(r && r.ok && r.state){
                 applyState(r.state);
                 postLoginLoads();
+              } else if(r && r.error === "device_locked"){
+                /* lock modal ကို blApi က ပြပြီးပါပြီ — app ပိတ်ထားပါတယ် */
               } else if(r && r.error === "bad_session"){
                 BL_TOKEN = null; saveTokenCloud();
                 S.account = null;
@@ -1346,6 +1650,7 @@ else{tg.ready();tg.expand();}
       if(view==="plans") renderPlans();
       if(view==="library") renderLibrary();
       if(view==="me") renderMe();
+      blSyncBack();
     }
     document.addEventListener("click", function(e){
       if(e.target.closest("[data-fav],[data-vote]")) return; /* poster ပေါ်က List / မဲ ခလုတ်တွေ — သီးသန့် listener က ကိုင်တွယ်တယ် */
@@ -1634,18 +1939,17 @@ else{tg.ready();tg.expand();}
               if(r.state) applyState(r.state);
               if(S.monthlyClaimed.indexOf(s.id) < 0) S.monthlyClaimed.push(s.id);
               syncHeader();
-              toast("👻 Credit ၁ ခု သုံးပြီး ဖွင့်လိုက်ပါပြီ ✓ (ကျန် "+myNum(ghostLeft())+" ခု)");
+              blAfterUnlock(s, false);
             } else {
               toast("👻 Credit မလုံလောက်ပါ");
+              openDetail(s.id);
             }
-            openDetail(s.id);
           });
           return;
         }
         S.monthlyClaimed.push(s.id);
         syncHeader();
-        toast("👻 Credit ၁ ခု သုံးပြီး ဖွင့်လိုက်ပါပြီ ✓ (ကျန် "+myNum(15-S.monthlyClaimed.length)+" ခု)");
-        openDetail(s.id);
+        blAfterUnlock(s, false);
       });
       var dcb = $("#detailCoinBuy");
       if(dcb) dcb.addEventListener("click", function(){ openCoinBuySheet(s); });
@@ -1690,7 +1994,7 @@ else{tg.ready();tg.expand();}
     function closeDetail(){ $("#detailOverlay").classList.remove("open"); document.body.style.overflow=""; renderHome(); renderDiscover(); }
 
     /* ================= watch / unlock ================= */
-    function tryWatch(s){ openPlayer(s); }
+    function tryWatch(s){ if(isOwned(s)) blFullWatch(s); else openPlayer(s); }
     function openSheet(html){
       $("#sheetBox").innerHTML = html;
       $("#sheetBg").classList.add("open");
@@ -1715,8 +2019,7 @@ else{tg.ready();tg.expand();}
           blApi("unlock_coin", {code:s.code}).then(function(r){
             if(r && r.ok){
               if(r.state) applyState(r.state); else { S.owned[s.id]=true; syncCoins(); }
-              toast("Series တစ်ခုလုံး ဖွင့်လိုက်ပါပြီ ✓ (100 coin သုံးပြီး)");
-              closeSheet(); openPlayer(s);
+              closeSheet(); blAfterUnlock(s, true);
             } else {
               toast("Coin မလောက်ပါ — Plans မှာ coin ထပ်ရယူပါ"); closeSheet(); closeDetail(); goto("plans");
             }
@@ -1725,8 +2028,7 @@ else{tg.ready();tg.expand();}
         }
         if(S.coins < 100){ toast("Coin မလောက်ပါ — Plans မှာ coin ထပ်ရယူပါ"); closeSheet(); closeDetail(); goto("plans"); return; }
         S.coins -= 100; S.owned[s.id]=true; syncCoins();
-        toast("Series တစ်ခုလုံး ဖွင့်လိုက်ပါပြီ ✓ (100 coin သုံးပြီး)");
-        closeSheet(); openPlayer(s);
+        closeSheet(); blAfterUnlock(s, true);
       });
       $("#uKs").addEventListener("click", function(){
         closeSheet();
@@ -1739,21 +2041,21 @@ else{tg.ready();tg.expand();}
             if(r && r.ok){
               if(r.state) applyState(r.state);
               if(S.monthlyClaimed.indexOf(s.id) < 0) S.monthlyClaimed.push(s.id);
-              syncHeader(); toast("Monthly အခွင့်အရေးနဲ့ ဖွင့်လိုက်ပါပြီ ✓");
-              closeSheet(); openPlayer(s);
+              syncHeader();
+              closeSheet(); blAfterUnlock(s, true);
             } else {
               toast("👻 Credit မလုံလောက်ပါ");
             }
           });
           return;
         }
-        S.monthlyClaimed.push(s.id); syncHeader(); toast("Monthly အခွင့်အရေးနဲ့ ဖွင့်လိုက်ပါပြီ ✓");
-        closeSheet(); openPlayer(s);
+        S.monthlyClaimed.push(s.id); syncHeader();
+        closeSheet(); blAfterUnlock(s, true);
       });
       var up = $("#uPack");
       if(up) up.addEventListener("click", function(){
         S.packCredits--; S.owned[s.id]=true; toast("ဖွင့်လိုက်ပါပြီ ✓");
-        closeSheet(); openPlayer(s);
+        closeSheet(); blFullWatch(s);
       });
     }
 
@@ -1768,8 +2070,7 @@ else{tg.ready();tg.expand();}
           blApi("unlock_coin", {code:s.code}).then(function(r){
             if(r && r.ok){
               if(r.state) applyState(r.state); else { S.owned[s.id]=true; syncCoins(); }
-              toast("ဖွင့်လိုက်ပါပြီ ✓ (100 coin သုံးပြီး)");
-              closeSheet(); openDetail(s.id);
+              closeSheet(); blAfterUnlock(s, false);
             } else {
               toast("Coin မလောက်ပါ — Plans မှာ coin ထပ်ရယူပါ"); closeSheet(); closeDetail(); goto("plans");
             }
@@ -1778,8 +2079,7 @@ else{tg.ready();tg.expand();}
         }
         if(S.coins < 100){ toast("Coin မလောက်ပါ — Plans မှာ coin ထပ်ရယူပါ"); closeSheet(); closeDetail(); goto("plans"); return; }
         S.coins -= 100; S.owned[s.id]=true; syncCoins();
-        toast("ဖွင့်လိုက်ပါပြီ ✓ (100 coin သုံးပြီး)");
-        closeSheet(); openDetail(s.id);
+        closeSheet(); blAfterUnlock(s, false);
       });
     }
 
@@ -1852,7 +2152,7 @@ else{tg.ready();tg.expand();}
     function openPlayerNow(s, pk){
       s.views = (s.views || 0) + 1;   /* ကြည့်နှုန်း အစစ် — ဖွင့်ကြည့်တိုင်း count တက် */
       var dur = (s.mins||60)*60; /* series တစ်ခုလုံး — ဗီဒီယို ၁ ခု အစအဆုံး */
-      var owned = pk ? (pk.mode === "full") : isOwned(s);   /* server play_key mode က ဆုံးဖြတ်ပါတယ် — "full" = အစအဆုံး၊ "preview" = ၅ မိနစ် cap */
+      var owned = (blSurface() === "android-app") && (pk ? (pk.mode === "full") : isOwned(s));   /* android-app မဟုတ်ရင် preview ပဲ — server က preview mode ပြန်ပေးရင် full stream လုံးဝ မဖွင့်ပါ */
       var playSrc = pk ? pk.url : (owned ? (s.video||"") : (s.previewVideo || s.video || ""));   /* မဝယ်ရသေးရင် Preview video သီးသန့် တင်ထားရင် အဲ့ဒါပဲ ဖွင့်ပါတယ် — မရှိရင် မူရင်း video ရဲ့ ပထမ ၅ မိနစ်သာ */
       if(!pk && playSrc && playSrc.indexOf(STREAM_BASE) === 0) playSrc = "";   /* stream URL ကို play token မပါဘဲ ဘယ်လမ်းကြောင်းကမှ မဖွင့်ပါ */
       var isReal = !!playSrc;   /* တကယ့် video file ရှိတဲ့ ကား — <video> နဲ့ တိုက်ရိုက် play ပါတယ် */
@@ -1994,7 +2294,7 @@ else{tg.ready();tg.expand();}
               if(pbp) pbp.innerHTML="▶ ဖွင့်မယ်";
               drawSeek();
               toast("Preview ပြီးပါပြီ — အစအဆုံး ကြည့်ဖို့ ဖွင့်ပါ");
-              openUnlockSheet(playerState.s);
+              blPreviewEnded(playerState.s);
               return;
             }
             drawSeek();
@@ -2009,7 +2309,7 @@ else{tg.ready();tg.expand();}
             if(pb2) pb2.innerHTML="▶ ဖွင့်မယ်";
             playerState.t = playerState.dur; drawSeek();
             var finS = playerState.s;
-            if(playerState.preview){ toast("Preview ပြီးပါပြီ — အစအဆုံး ကြည့်ဖို့ ဖွင့်ပါ"); openUnlockSheet(finS); return; }   /* Preview video ဆုံးတာနဲ့ ဝယ်ရန် sheet ပွင့်ပါတယ် — အစအဆုံး video ဆီ ဆက်မသွားပါ */
+            if(playerState.preview){ toast("Preview ပြီးပါပြီ — အစအဆုံး ကြည့်ဖို့ ဖွင့်ပါ"); blPreviewEnded(finS); return; }   /* Preview video ဆုံးတာနဲ့ ဝယ်ရန် sheet ပွင့်ပါတယ် — အစအဆုံး video ဆီ ဆက်မသွားပါ */
             toast("Series ပြီးပါပြီ ✓");
             var nx = nextSeries(finS);
             if(S.autoplay && nx){
@@ -2044,7 +2344,7 @@ else{tg.ready();tg.expand();}
         if(playerState.playing && playerState.preview && !playerState.s.previewVideo && playerState.t >= 300){
           playerState.playing = false;   /* Preview ၅ မိနစ် ပြည့်ပြီးသား အနေအထားမှာ ပြန် play နှိပ်ရင်လည်း မဖွင့်ပါ */
           toast("Preview ပြီးပါပြီ — အစအဆုံး ကြည့်ဖို့ ဖွင့်ပါ");
-          openUnlockSheet(playerState.s);
+          blPreviewEnded(playerState.s);
           return;
         }
         if(playerState.playing){
@@ -2081,7 +2381,7 @@ else{tg.ready();tg.expand();}
         playerTimer = setInterval(function(){
           if(!playerState) return;
           playerState.t += 0.25 * (playerState.speed || 1);
-          if(playerState.preview && playerState.t >= 300){ playerState.t = 300; drawSeek(); togglePlay(); toast("Preview ပြီးပါပြီ — အစအဆုံး ကြည့်ဖို့ ဖွင့်ပါ"); openUnlockSheet(playerState.s); return; }
+          if(playerState.preview && playerState.t >= 300){ playerState.t = 300; drawSeek(); togglePlay(); toast("Preview ပြီးပါပြီ — အစအဆုံး ကြည့်ဖို့ ဖွင့်ပါ"); blPreviewEnded(playerState.s); return; }
           if(playerState.t >= playerState.dur){
             playerState.t = playerState.dur; drawSeek();
             var finS = playerState.s;
@@ -2385,7 +2685,7 @@ else{tg.ready();tg.expand();}
         + '<button class="btn" id="fmWatch" style="width:100%;justify-content:center;">▶ အစအဆုံး ကြည့်မယ်</button>'
         + '<button class="btn ghost" id="fmClose" style="width:100%;justify-content:center;margin-top:9px;">ပိတ်မယ်</button>');
       $("#fmClose").addEventListener("click", closeSheet);
-      $("#fmWatch").addEventListener("click", function(){ closeSheet(); openPlayer(s); });
+      $("#fmWatch").addEventListener("click", function(){ closeSheet(); tryWatch(s); });
     }
 
     /* ================= 💬 Comment sheet — TikTok ပုံစံ (အောက်မှာ ရေးရန် အကွက်) ================= */
@@ -2880,17 +3180,56 @@ else{tg.ready();tg.expand();}
       var pnb = $("#payNumBox");
       if(pnb) pnb.addEventListener("click", function(){ copyPayNum(); });   /* နံပါတ် အကွက် နှိပ်ရင် copy ကူးပါတယ် */
       $("#payHelp").addEventListener("click", openHelp);
+      var shotPickSeq = 0;
       $("#ssFile").addEventListener("change", function(){
-        if(this.files && this.files[0]){
-          $("#ssName").textContent = "✓ " + this.files[0].name;
-          var sbx = $("#ssBox"); if(sbx) sbx.classList.remove("need");
-          var rd = new FileReader();
-          rd.onload = function(){ pendingShot = rd.result; var im = $("#ssPrev"); if(im){ im.src = rd.result; im.style.display = "block"; } };
-          rd.readAsDataURL(this.files[0]);
+        var input = this, f = (this.files && this.files[0]) || null;
+        if(!f) return;
+        var seq = ++shotPickSeq;
+        var submitBtn = $("#paySubmit");
+        function rejectShot(){
+          if(seq !== shotPickSeq) return;
+          pendingShot = null;
+          input.value = "";
+          var nm = $("#ssName"); if(nm) nm.textContent = "";
+          var im = $("#ssPrev"); if(im){ im.removeAttribute("src"); im.style.display = "none"; }
+          var sbx = $("#ssBox"); if(sbx){ sbx.classList.remove("need"); void sbx.offsetWidth; sbx.classList.add("need"); }
+          if(submitBtn) submitBtn.disabled = false;
+          blShowModal("ပုံ မမှန်ပါ။ ငွေလွှဲ screenshot တင်ပါ။");
         }
+        if(!/^image\//.test(f.type || "")){ rejectShot(); return; }
+        /* စစ်နေတုန်း အဟောင်း ပုံနဲ့ submit မဖြစ်အောင် အရင် ရှင်းထားပါတယ် */
+        pendingShot = null;
+        if(submitBtn) submitBtn.disabled = true;
+        var objUrl = URL.createObjectURL(f);
+        var img = new Image();
+        img.onload = function(){
+          URL.revokeObjectURL(objUrl);
+          if(seq !== shotPickSeq) return;
+          var w = img.naturalWidth, h = img.naturalHeight;
+          if(w < 300 || h < 300){ rejectShot(); return; }
+          var scale = Math.min(1, 1280 / w);
+          var cv = document.createElement("canvas");
+          cv.width = Math.max(1, Math.round(w * scale));
+          cv.height = Math.max(1, Math.round(h * scale));
+          var cx = cv.getContext("2d");
+          cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);
+          cx.drawImage(img, 0, 0, cv.width, cv.height);
+          var data = null;
+          try{ data = cv.toDataURL("image/jpeg", 0.8); }catch(e){}
+          if(!data || data.indexOf("data:image/jpeg") !== 0){ rejectShot(); return; }
+          pendingShot = data;   /* preview + buy submission နှစ်ခုလုံး ဒီ compressed data URL ပဲ သုံးပါတယ် */
+          var nm = $("#ssName"); if(nm) nm.textContent = "✓ " + f.name;
+          var sbx = $("#ssBox"); if(sbx) sbx.classList.remove("need");
+          var im = $("#ssPrev"); if(im){ im.src = data; im.style.display = "block"; }
+          if(submitBtn) submitBtn.disabled = false;
+        };
+        img.onerror = function(){ URL.revokeObjectURL(objUrl); rejectShot(); };
+        img.src = objUrl;
       });
       $("#payCancel").addEventListener("click", closeSheet);
+      var paySubmitting = false;
       $("#paySubmit").addEventListener("click", function(){
+        if(paySubmitting) return;
         if(!pendingShot){
           /* screenshot မပါရင် လုံးဝ မတင်ပါ — "buy" API လည်း မခေါ်ပါ၊ attach အကွက်ကိုပဲ တုန်ခါ + မီးလင်း သတိပေးပါတယ် */
           var sb = $("#ssBox");
@@ -2898,77 +3237,101 @@ else{tg.ready();tg.expand();}
           toast("ငွေလွှဲ screenshot အရင် တင်ပါ");
           return;
         }
-        var rec = {item:pendingPay.item, amount:pendingPay.amount, date:"အခု", status:"pending"};
-        S.myPayments.unshift(rec);
-        S.approvals.unshift({id:"a"+Date.now(), user:((S.account && S.account.username) || "သင်"), item:pendingPay.item, amount:pendingPay.amount, date:"အခု", method:pmSel, mine:true, rec:rec, onApprove:pendingPay.onApprove, shot:pendingShot});
-        /* server မှာ ဝယ်ယူမှု မှတ်တမ်း တင်ပါတယ် — server record က အမှန်ပါ (screenshot ကို data URL အဖြစ် ပို့ပါတယ်) */
-        if(BL_TOKEN && pendingPay){
-          blApi("buy", {kind:pendingPay.kind, codes:pendingPay.codes, amount:pendingPay.amount, screenshot:pendingShot || null}).catch(function(){});
+        if(!BL_TOKEN || !pendingPay){ blShowModal("မရောက်ပါ။ ထပ် စမ်းပါ။"); return; }
+        var btn = this, btnText = btn.textContent;
+        var pay = pendingPay, shot = pendingShot;
+        paySubmitting = true;
+        btn.disabled = true; btn.textContent = "⏳ တင်နေသည်…";
+        function buyFailed(err){
+          /* မအောင်မြင်ရင် form + screenshot အတိုင်း ထားပြီး အကြောင်းရင်း modal ပြပါတယ် — တိတ်တိတ် မပျောက်ပါ */
+          paySubmitting = false;
+          btn.disabled = false; btn.textContent = btnText;
+          if(err === "device_locked") return;   /* lock modal က blApi က ပြပြီးပါပြီ */
+          var msg = "မရောက်ပါ။ ထပ် စမ်းပါ။";
+          if(err === "screenshot_reused") msg = "ဒီပုံ သုံးပြီးသားပါ။ အသစ် တင်ပါ။";
+          else if(err === "screenshot_not_payment") msg = "ငွေလွှဲ screenshot မဟုတ်ပါ။";
+          else if(err === "bad_screenshot") msg = "ပုံ မမှန်ပါ။";
+          blShowModal(msg);
         }
-        pendingPay=null; pendingShot=null;
-        closeSheet(); renderPlans();
-        toast("တင်သွင်းပြီးပါပြီ — Admin approve ဖြစ်ရင် တန်း unlock ပါမယ် ⏳");
+        /* server record က အမှန်ပါ — အောင်မြင်မှ ပိတ်ပါတယ် (screenshot = compressed data URL) */
+        blApi("buy", {kind:pay.kind, codes:pay.codes, amount:pay.amount, screenshot:shot}).then(function(r){
+          if(r && r.ok){
+            paySubmitting = false;
+            S.myPayments.unshift({item:pay.item, amount:pay.amount, date:"အခု", status:"pending"});
+            pendingPay = null; pendingShot = null;
+            BL_ADM_LOADED = false; loadAdminPurchases();   /* staff ဆိုရင် server စာရင်းအမှန် ပြန်ဆွဲပါတယ် */
+            closeSheet(); renderPlans();
+            toast("တင်သွင်းပြီးပါပြီ — Admin approve ဖြစ်ရင် တန်း unlock ပါမယ် ⏳");
+          } else {
+            buyFailed(r && r.error);
+          }
+        }).catch(function(){ buyFailed(null); });
       });
     }
 
     function pmName(m){ return m==="wave" ? "Wave Pay" : "KBZPay"; }
-    /* နမူနာ ငွေလွှဲပြေစာ ပုံ — Admin က screenshot ကို ပုံနဲ့ စစ်ကြည့်နိုင်ရန် (ငွေချေနည်းအလိုက် အမှတ်တံဆိပ် ပြောင်းပါတယ်) */
-    /* Approval တစ်ခုရဲ့ ကြည့်ရမယ့် ပုံ — သိမ်းထားတဲ့ screenshot ရှိရင် အဲ့ဒါပဲ၊ မရှိရင် receipt ပုံ အလိုအလျောက် ထုတ်ပြီး မှတ်ထားပေးပါတယ် */
+    /* server က လာတဲ့ screenshot — data:image base64 ပုံစံအမှန်ပဲ လက်ခံပါတယ် */
+    function blSafeShot(v){
+      if(typeof v !== "string") return "";
+      return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : "";
+    }
     function shotFor(a){
-      if(a.server) return a.shot || "";   /* server purchase — တကယ့် screenshot ပဲ ပြပါတယ် (receipt အတု မထုတ်ပါ) */
-      /* screenshot အမှန်ပဲ ပြပါတယ် — ပြေစာ အတု မထုတ်ပါ */
-      return a.shot || "";
+      return (a && a.server) ? blSafeShot(a.shot) : "";   /* server screenshot အမှန်ပဲ — receipt အတု မထုတ်ပါ */
+    }
+    function blKindCodes(a){
+      var parts = [];
+      if(a.kind) parts.push(a.kind);
+      if(a.codes && a.codes.length) parts.push(a.codes.join(", "));
+      return parts.join(" · ");
     }
     /* Admin က screenshot ပုံကို အကြီးဖွင့် ကြည့်ပြီး approve / reject လုပ်ရန် */
     function viewShot(id){
       var a = null;
-      S.approvals.forEach(function(x){ if(x.id===id) a = x; });
+      S.approvals.forEach(function(x){ if(x.id===id && x.server) a = x; });
       if(!a) return;
-      shotFor(a);   /* ပုံ မသိမ်းထားရင် receipt ပုံ အလိုအလျောက် ထုတ်ပေးပါတယ် */
+      var sh = shotFor(a);
+      if(sh) BL_VIEWED_SHOTS[a.id] = true;   /* အကြီး ဖွင့်ကြည့်ပြီးမှ ဒီ purchase ရဲ့ Approve ပွင့်ပါတယ် */
+      var kc = blKindCodes(a);
       openSheet(
         '<h3>🧾 ငွေလွှဲ Screenshot</h3>'
-        + '<p class="sub"><b style="color:#fff;">'+esc(a.item)+' — '+fmt(a.amount)+' Ks</b><br/>'+esc(a.user)+' · '+a.date+' · '+pmName(a.method)+'</p>'
-        + (a.shot ? '<img src="'+a.shot+'" alt="ငွေလွှဲ screenshot" style="width:100%;border-radius:14px;border:1px solid var(--line);background:#fff;" />' : '<div class="empty">Screenshot မပါပါ</div>')
+        + '<p class="sub"><b style="color:#fff;">'+esc(a.item)+' — '+fmt(a.amount)+' Ks</b><br/>'+esc(a.user)+' · '+a.date+' · '+pmName(a.method)
+        + (kc ? '<br/>'+esc(kc) : '') + '</p>'
+        + (sh ? '<img src="'+sh+'" alt="ငွေလွှဲ screenshot" style="width:100%;border-radius:14px;border:1px solid var(--line);background:#fff;" />' : '<div class="empty">Screenshot မပါပါ</div>')
         + '<div style="height:14px"></div>'
-        + '<div class="rowline"><button class="btn" id="shotApprove" style="flex:1;justify-content:center;background:rgba(61,220,151,.2);border:1px solid rgba(61,220,151,.5);box-shadow:none;">✓ Approve</button>'
+        + '<div class="rowline"><button class="btn" id="shotApprove"'+(sh ? '' : ' disabled')+' style="flex:1;justify-content:center;background:rgba(61,220,151,.2);border:1px solid rgba(61,220,151,.5);box-shadow:none;">✓ Approve</button>'
         + '<button class="btn ghost" id="shotReject" style="flex:1;justify-content:center;color:#ffb3c0;border-color:rgba(251,113,133,.4);">✕ Reject</button></div>'
         + '<button class="btn ghost" id="shotClose" style="width:100%;justify-content:center;margin-top:9px;">ပိတ်မယ်</button>'
       );
-      $("#shotClose").addEventListener("click", closeSheet);
+      $("#shotClose").addEventListener("click", function(){
+        closeSheet();
+        /* စာရင်းထဲက Approve ကိုလည်း အခုပဲ ဖွင့်ပေးပါတယ် (panel ပြန်မဆွဲပါ) */
+        $$("#adApprovals [data-aappr]").forEach(function(b){
+          if(b.getAttribute("data-aappr") === a.id && sh) b.disabled = false;
+        });
+      });
       $("#shotApprove").addEventListener("click", function(){ closeSheet(); decideApproval(id, true); });
       $("#shotReject").addEventListener("click", function(){ closeSheet(); decideApproval(id, false); });
     }
     function decideApproval(id, ok){
       var a = null;
-      S.approvals.forEach(function(x){ if(x.id===id) a = x; });
-      if(!a) return;
-      if(a.server){
-        /* server purchase — approve/reject ကို server မှာ လုပ်ပြီး စာရင်းကို ပြန်ဆွဲပါတယ် */
-        blApi(ok ? "approve" : "reject", {id:a.id}).then(function(r){
-          if(r && r.ok){
-            S.approvals = S.approvals.filter(function(x){ return x.id!==id; });
-            toast(ok ? "Approve လုပ်လိုက်ပါပြီ ✓" : "Reject လုပ်လိုက်ပါပြီ");
-            BL_ADM_LOADED = false;
-            loadAdminPurchases();
-            renderMe();
-          } else {
-            toast("မအောင်မြင်ပါ — ပြန်စမ်းကြည့်ပါ");
-          }
-        });
+      S.approvals.forEach(function(x){ if(x.id===id && x.server) a = x; });
+      if(!a) return;   /* server purchase အမှန်ပဲ — local/demo approval မရှိပါ */
+      if(ok && !(shotFor(a) && BL_VIEWED_SHOTS[a.id])){
+        blShowModal("ပုံ အရင် ကြည့်ပါ။");
         return;
       }
-      S.approvals = S.approvals.filter(function(x){ return x.id!==id; });
-      if(ok){
-        S.revenue += a.amount;
-        S.revLog.unshift({item:a.item, amount:a.amount, date:"အခု"});   /* ဝင်ငွေ မှတ်တမ်းမှာ မှတ်ပြီး စုစုပေါင်းထဲ ပေါင်း */
-        S.dailyRev[S.dailyRev.length-1] += a.amount;   /* Owner နေ့စဉ် ဝင်ငွေ graph မှာ ဒီနေ့ ဘား တက် */
-        if(a.mine && a.rec){ a.rec.status = "approved"; pushNotif("✅ ငွေချေမှု approve ဖြစ်ပါပြီ — "+a.item+" unlock ဖြစ်ပါပြီ"); if(a.item.indexOf("Monthly")>=0) showApprovalNotice("monthly", a); else if(a.item.indexOf("Lifetime")>=0) showApprovalNotice("lifetime", a); else if(a.onApprove) a.onApprove(); }
-        toast("Approve လုပ်လိုက်ပါပြီ ✓");
-      } else {
-        if(a.mine && a.rec) a.rec.status = "rejected";
-        toast("Reject လုပ်လိုက်ပါပြီ");
-      }
-      renderMe();
+      blApi(ok ? "approve" : "reject", {id:a.id}).then(function(r){
+        if(r && r.ok){
+          S.approvals = S.approvals.filter(function(x){ return x.id!==id; });
+          delete BL_VIEWED_SHOTS[id];
+          toast(ok ? "Approve လုပ်လိုက်ပါပြီ ✓" : "Reject လုပ်လိုက်ပါပြီ");
+          BL_ADM_LOADED = false;
+          loadAdminPurchases();
+          renderMe();
+        } else {
+          toast("မအောင်မြင်ပါ — ပြန်စမ်းကြည့်ပါ");
+        }
+      }).catch(function(){ toast("မအောင်မြင်ပါ — ပြန်စမ်းကြည့်ပါ"); });
     }
 
     /* ================= ဝယ်ယူမှု Approve — ဆုပေါက်သလို ချီးမြှင့်ပွဲ (ချီးမြှင့်သံ + 👻 / 👑 ပျံဝင်) ================= */
@@ -3052,30 +3415,50 @@ else{tg.ready();tg.expand();}
     /* ရွှေသရဖူ SVG — ချီးမြှင့်ပွဲနဲ့ အသိပေးချက်မှာ သုံးတဲ့ လှတဲ့ သရဖူ ပုံဆွဲ (Header badge နဲ့ ပုံစံ တူ) */
     var CROWN_SVG_BIG = '<svg width="96" height="72" viewBox="0 0 48 36"><defs><linearGradient id="crgFly" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffedb0"/><stop offset=".45" stop-color="#f5c451"/><stop offset="1" stop-color="#d18d06"/></linearGradient></defs><path d="M5 29 L3 10 L14.5 19.5 L24 5.5 L33.5 19.5 L45 10 L43 29 Z" fill="url(#crgFly)" stroke="#9c6a00" stroke-width="1.4" stroke-linejoin="round"/><circle cx="3.2" cy="8.2" r="3" fill="#ffedb0" stroke="#9c6a00" stroke-width="1.1"/><circle cx="24" cy="4" r="3.4" fill="#ffedb0" stroke="#9c6a00" stroke-width="1.1"/><circle cx="44.8" cy="8.2" r="3" fill="#ffedb0" stroke="#9c6a00" stroke-width="1.1"/><rect x="4.5" y="29" width="39" height="4.8" rx="2.4" fill="url(#crgFly)" stroke="#9c6a00" stroke-width="1.2"/><circle cx="24" cy="24.6" r="3" fill="#e11d48"/><circle cx="12.5" cy="25.2" r="2" fill="#0ea5a4"/><circle cx="35.5" cy="25.2" r="2" fill="#0ea5a4"/></svg>';
     /* Approve အသိပေးချက် — Monthly / Lifetime approve ဖြစ်ရင် တန်း မ celebrate ပါ။ page တစ်ခုလုံး ဖုံးတဲ့ အသိပေးချက် အရင် ပြပြီး "နားလည်ပါပြီ" နှိပ်မှ plan active ဖြစ်ပြီး ပွဲ စပါတယ် */
-    var apnQueue = [];
+    var apnQueue = [], apnQueued = {};
     function showApprovalNotice(kind, a){
-      apnQueue.push({kind:kind, a:a});
+      a = a || {};
+      var pid = a.pid ? String(a.pid) : "";
+      if(pid){
+        if(apnQueued[pid]) return;   /* poll ထပ်လာလည်း တစ်ခါပဲ တန်းစီပါတယ် */
+        apnQueued[pid] = true;
+      }
+      apnQueue.push({kind:kind, a:a, pid:pid});
       if(!document.getElementById("approvalNotice")) nextApprovalNotice();
+      blSyncBack();
     }
     function nextApprovalNotice(){
       var item = apnQueue.shift();
-      if(!item) return;
+      if(!item){ blSyncBack(); return; }
       var ov = document.createElement("div");
       ov.id = "approvalNotice";
       ov.className = "approvalnotice";
       ov.setAttribute("role", "dialog");
       ov.setAttribute("aria-modal", "true");
+      var title = item.kind === "pack" ? (item.a.text || "ဝယ်ထားတဲ့ ကား ရပါပြီ")
+        : item.kind === "lifetime" ? "သင်က Lifetime User ဖြစ်ပါပြီ" : "သင်က Monthly User ဖြစ်ပါပြီ";
+      var sub = item.kind === "monthly" ? '<p style="margin:-12px 0 20px;color:#ffe9ad;font-weight:700;">👻 ၁၅ ခု ရပါပြီ</p>'
+        : item.kind === "lifetime" ? '<p style="margin:-12px 0 20px;color:#ffe9ad;font-weight:700;">တစ်လ ၁၅ ကား ကြည့်ခွင့် ရပါပြီ</p>' : "";
       ov.innerHTML = '<div class="apn-card">'
-        + '<div class="apn-icon">' + (item.kind === "lifetime" ? CROWN_SVG_BIG : "👻") + '</div>'
-        + '<h2>' + (item.kind === "lifetime" ? "သင်က Lifetime User ဖြစ်ပါပြီ" : "သင်က Monthly User ဖြစ်ပါပြီ") + '</h2>'
-        + '<button class="btn gold" id="apnOk" style="width:100%;justify-content:center;">နားလည်ပါပြီ</button></div>';
+        + '<div class="apn-icon">' + (item.kind === "lifetime" ? CROWN_SVG_BIG : item.kind === "pack" ? "🎬" : "👻") + '</div>'
+        + '<h2>' + esc(title) + '</h2>' + sub
+        + '<button class="btn gold" id="apnOk" style="width:100%;justify-content:center;">' + (item.kind === "pack" ? "OK" : "နားလည်ပါပြီ") + '</button></div>';
       document.body.appendChild(ov);
+      blSyncBack();
       document.getElementById("apnOk").addEventListener("click", function(){
         if(ov.parentNode) ov.parentNode.removeChild(ov);
+        if(item.pid){
+          blMarkSeenApproval(item.pid);   /* OK နှိပ်မှ မြင်ပြီးလို့ မှတ်ပါတယ် — auto မပိတ်ပါ */
+          delete apnQueued[item.pid];
+          BL_CELEBRATED[item.pid] = true;
+          saveCelebratedCloud();
+        }
         if(item.a.onApprove) item.a.onApprove();   /* plan / credit အခု မှ active ဖြစ်ပါတယ် */
         renderMe(); syncHeader();
-        if(item.kind === "monthly") celebrateMonthly(); else celebrateLifetime();
-        if(apnQueue.length) setTimeout(nextApprovalNotice, 1200);
+        if(item.kind === "monthly") celebrateMonthly();
+        else if(item.kind === "lifetime") celebrateLifetime();
+        blSyncBack();
+        if(apnQueue.length) setTimeout(nextApprovalNotice, item.kind === "pack" ? 300 : 1200);
       });
     }
     /* ချီးမြှင့်ပွဲ — app မျက်နှာပြင် တစ်ခုလုံး မီးရှူးမီးပန်း ဖြာထွက်ပါတယ် */
@@ -3504,16 +3887,23 @@ else{tg.ready();tg.expand();}
         + '<div id="admPop" class="hidden"><div class="grid">'
         + SERIES.slice().sort(function(a,b){ return (b.views||0)-(a.views||0); }).map(function(s){ return admGridCard(s, s.code || ""); }).join("")
         + '</div></div>'
-        + '<button class="admtoggle" data-admt="adApprBox">💳 ငွေချေမှု Approve လုပ်ရန် ('+myNum(S.approvals.length)+')<span class="sp"></span><span class="chev">⌄</span></button>'
-        + '<div id="adApprBox" class="hidden"><div id="adApprovals">' + (S.approvals.length ? S.approvals.map(function(a){
-            var sh = shotFor(a);   /* screenshot သိမ်းမထားတဲ့ approval ဆိုရင် receipt ပုံ အလိုအလျောက် ထုတ်ပြီး ဒီနေရာမှာ ပြပါတယ် */
+        + '<button class="admtoggle" data-admt="adApprBox">💳 ငွေချေမှု Approve လုပ်ရန် ('+myNum(S.approvals.filter(function(a){ return a && a.server; }).length)+')<span class="sp"></span><span class="chev">⌄</span></button>'
+        + '<div id="adApprBox" class="hidden"><div id="adApprovals">' + (S.approvals.filter(function(a){ return a && a.server; }).length ? S.approvals.filter(function(a){ return a && a.server; }).map(function(a){
+            var sh = shotFor(a);   /* server screenshot အမှန်ပဲ ပြပါတယ် */
+            var viewed = !!(sh && BL_VIEWED_SHOTS[a.id]);
+            var kc = blKindCodes(a);
             return '<div class="adminrow" style="flex-wrap:wrap;">'
-              + (sh ? '<img class="shotthumb" data-shot="'+a.id+'" src="'+sh+'" alt="ငွေလွှဲ screenshot — '+esc(a.item)+'" />' : '')
-              + '<div style="flex:1;min-width:130px;"><b style="font-size:14.5px;">'+esc(a.item)+' — '+fmt(a.amount)+' Ks</b><div style="color:var(--muted2);font-size:12px;">'+esc(a.user)+' · '+a.date+' · '+pmName(a.method)+'</div></div>'
+              + (sh ? '<img class="shotthumb" data-shot="'+esc(a.id).replace(/"/g,"&quot;")+'" src="'+sh+'" alt="ငွေလွှဲ screenshot — '+esc(a.item)+'" />' : '')
+              + '<div style="flex:1;min-width:130px;"><b style="font-size:14.5px;">'+esc(a.item)+' — '+fmt(a.amount)+' Ks</b>'
+              + '<div style="color:var(--muted2);font-size:12px;">'+esc(a.user)+' · '+a.date+' · '+pmName(a.method)+'</div>'
+              + (kc ? '<div style="color:var(--muted2);font-size:12px;">'+esc(kc)+'</div>' : '')
+              + (!sh ? '<div style="color:#ffb3c0;font-size:12px;">Screenshot မပါပါ</div>' : (!viewed ? '<div style="color:var(--muted2);font-size:12px;">ပုံ အရင် ကြည့်ပါ</div>' : ''))
+              + '</div>'
               + '<div style="display:flex;gap:7px;width:100%;">'
-              + '<button class="mini" data-shot="'+a.id+'" style="flex:1;background:rgba(139,92,246,.16);color:var(--violet-soft);border:1px solid rgba(139,92,246,.4);">📷 ပုံကြည့်ရန်</button>'
-              + '<button class="mini approve" data-aappr="'+a.id+'" style="flex:1;">Approve</button><button class="mini reject" data-arej="'+a.id+'" style="flex:1;">Reject</button></div></div>';
-          }).join("") : '<div class="empty">စောင့်နေတာ မရှိပါ ✓</div>') + '</div></div>';
+              + '<button class="mini" data-shot="'+esc(a.id).replace(/"/g,"&quot;")+'" style="flex:1;background:rgba(139,92,246,.16);color:var(--violet-soft);border:1px solid rgba(139,92,246,.4);">📷 ပုံကြည့်ရန်</button>'
+              + '<button class="mini approve" data-aappr="'+esc(a.id).replace(/"/g,"&quot;")+'"'+(viewed ? '' : ' disabled')+' style="flex:1;">Approve</button><button class="mini reject" data-arej="'+esc(a.id).replace(/"/g,"&quot;")+'" style="flex:1;">Reject</button></div></div>';
+          }).join("") : '<div class="empty">စောင့်နေတာ မရှိပါ ✓</div>') + '</div></div>'
+        + blAdminDeviceResetHTML();
       $$("#adApprovals [data-shot]").forEach(function(im){
         im.addEventListener("click", function(){ viewShot(im.getAttribute("data-shot")); });
       });
@@ -3530,6 +3920,7 @@ else{tg.ready();tg.expand();}
           b.classList.toggle("open");
         });
       });
+      blBindAdminDeviceReset();
       if(!BL_ADM_LOADED) loadAdminPurchases();   /* approve စာရင်းကို server ကနေ ဆွဲပါတယ် (ရောက်ရင် panel ပြန်ဆွဲပါတယ်) */
     }
 
