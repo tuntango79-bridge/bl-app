@@ -1005,6 +1005,59 @@ else{tg.ready();tg.expand();}
       }catch(e){}
       return "other";
     }
+    /* ---- App ကိုယ်ထည် update အသိပေး ----
+       ကိုယ်ထည် (APK) အသစ် ထွက်ရင် ဒီ SHELL_UPDATE.version ကိုပဲ တိုးလိုက်ပါ —
+       စာမျက်နှာက live update ဖြစ်တာမို့ APK ပြန် မတင်ဘဲ banner ပေါ်ပါတယ်။
+       Shell version သိရင် (v1.2+ stub က __BL_SHELL_VERSION ပေးပါတယ်) အဲ့ဒါနဲ့ နှိုင်းပြီး
+       အဟောင်းမှ ပြပါတယ်။ android-app surface ဖြစ်ပြီး marker မပါရင် v1.1 shell
+       (v1.0 က platform "android" ပဲ ပြခဲ့လို့) လို့ ယူဆပါတယ်။ android surface
+       (mini app / v1.0 shell) မှာတော့ localStorage seen နဲ့ပဲ ထိန်းပါတယ် —
+       download / ပိတ် နှိပ်ရင် seen မှတ်ပြီး ထပ် မပြပါ။ */
+    var SHELL_UPDATE = {version:"1.1", note:"App အသစ် ရှိတယ်"};
+    function blVerCmp(a, b){
+      var pa = String(a).split("."), pb = String(b).split(".");
+      for(var i=0;i<Math.max(pa.length,pb.length);i++){
+        var d = (parseInt(pa[i],10)||0) - (parseInt(pb[i],10)||0);
+        if(d) return d;
+      }
+      return 0;
+    }
+    function blCheckShellUpdate(){
+      var surf = blSurface();
+      if(surf !== "android" && surf !== "android-app") return;
+      var seen = null;
+      try{ seen = localStorage.getItem("bl_shell_seen"); }catch(e){}
+      if(seen === SHELL_UPDATE.version) return;
+      var shellVer = null;
+      try{ if(window.__BL_SHELL_VERSION) shellVer = String(window.__BL_SHELL_VERSION); }catch(e){}
+      if(!shellVer && surf === "android-app") shellVer = "1.1";
+      if(shellVer && blVerCmp(shellVer, SHELL_UPDATE.version) >= 0) return;
+      if(document.getElementById("blShellBanner")) return;
+      var bar = document.createElement("div");
+      bar.id = "blShellBanner";
+      bar.setAttribute("role", "dialog"); bar.setAttribute("aria-modal", "false");
+      bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:300;"
+        + "background:linear-gradient(180deg,rgba(30,14,62,.98),rgba(12,5,26,.98));border:1.5px solid rgba(242,193,78,.75);"
+        + "border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.55);";
+      bar.innerHTML = '<div style="font-weight:800;color:#ffe9ad;font-size:16px;">' + esc(SHELL_UPDATE.note) + '</div>'
+        + '<div style="display:flex;gap:9px;margin-top:11px;">'
+        + '<button class="btn gold" id="blShellDl" style="flex:1;justify-content:center;">Download လုပ်မယ်</button>'
+        + '<button class="btn ghost" id="blShellX" style="justify-content:center;">ပိတ်မယ်</button></div>';
+      document.body.appendChild(bar);
+      function markSeen(){
+        try{ localStorage.setItem("bl_shell_seen", SHELL_UPDATE.version); }catch(e){}
+        if(bar.parentNode) bar.parentNode.removeChild(bar);
+      }
+      document.getElementById("blShellX").addEventListener("click", markSeen);
+      document.getElementById("blShellDl").addEventListener("click", function(){
+        markSeen();
+        try{
+          var w = window.Telegram && window.Telegram.WebApp;
+          if(w && w.openLink){ w.openLink(BL_APK_URL); return; }
+        }catch(e){}
+        window.open(BL_APK_URL, "_blank");
+      });
+    }
     var BL_DEVICE_SECRET = null, BL_DEVICE_HASH_P = null, BL_DEVICE_LOCKED = false, BL_LOCK_CHECK_AT = 0;
     function blDeviceSecret(){
       if(BL_DEVICE_SECRET) return BL_DEVICE_SECRET;
@@ -1726,14 +1779,14 @@ else{tg.ready();tg.expand();}
       if(homeMode==="new"){
         list.reverse(); /* အသစ် — catalog အစဉ် ပြောင်းပြန် (နောက်ဆုံး တင်တာ အရင်) */
         grid.classList.add("hidden"); rows.classList.remove("hidden");
-        rows.innerHTML = list.length ? list.map(nrowHTML).join("") : '<div class="empty">ကား မရှိသေးပါ</div>';
+        rows.innerHTML = list.length ? list.map(nrowHTML).join("") : emptyCatalogHTML();
         grid.innerHTML = "";
       } else {
         /* လူကြိုက်များ/ထိပ်တန်း — ကြည့်နှုန်း အမှန် server မှာ မရှိသေးလို့ catalog အစဉ်အတိုင်း */
         rows.classList.add("hidden"); grid.classList.remove("hidden");
         rows.innerHTML = "";
-        if(homeMode==="rank") grid.innerHTML = list.map(function(s,i){ return cardHTML(s, i+1); }).join("");
-        else grid.innerHTML = list.length ? list.map(function(s){ return cardHTML(s); }).join("") : '<div class="empty">ကား မရှိသေးပါ</div>';
+        if(homeMode==="rank") grid.innerHTML = list.length ? list.map(function(s,i){ return cardHTML(s, i+1); }).join("") : emptyCatalogHTML();
+        else grid.innerHTML = list.length ? list.map(function(s){ return cardHTML(s); }).join("") : emptyCatalogHTML();
       }
       setupPlistVis();
     }
@@ -4148,15 +4201,31 @@ else{tg.ready();tg.expand();}
       var m = s.video ? /\/stream\/[^\/]+\/(\d+)/.exec(s.video) : null;
       return m ? parseInt(m[1], 10) : null;
     }
-    /* catalog sync — login ပြီးမှ လုပ်ပါတယ်။ ပထမဆုံး ကားအတွက် play_key တောင်းပြီး အဲ့ token နဲ့ catalog ဆွဲပါတယ် (master key မရှိတော့ပါ)။
-       Poster URL တွေက public — query key မပါပါ။ API မရရင် baked list အတိုင်းပဲ တိတ်တိတ် ပြပါတယ် */
+    /* catalog sync — /catalog က public (ကားနာမည်/poster ပဲ, video ဖွင့်ခွင့် မပါ) မို့
+       login မဝင်ရသေးလည်း / session ပျက်နေလည်း app ပွင့်တာနဲ့ တန်း ဆွဲပါတယ်။
+       Video ကြည့်ခွင့်ကတော့ play_key token နဲ့ပဲ ဆက်ထိန်းထားပါတယ်။
+       Code အစဉ် AC0001.. က server entryByCode အစဉ်နဲ့ အတူတူပါပဲ။ */
+    var BL_CATALOG_STATE = "loading"; /* loading | ok | failed */
+    function emptyCatalogHTML(){
+      if(BL_CATALOG_STATE === "failed")
+        return '<div class="empty">ကား စာရင်း ဆွဲမရပါ<br><button class="btn gold" data-cat-retry="1" style="margin-top:12px;justify-content:center;">ထပ် စမ်းမယ်</button></div>';
+      if(BL_CATALOG_STATE === "loading")
+        return '<div class="empty">Loading...</div>';
+      return '<div class="empty">ကား မရှိသေးပါ</div>';
+    }
+    document.addEventListener("click", function(e){
+      var b = e.target.closest && e.target.closest("[data-cat-retry]");
+      if(!b) return;
+      BL_CATALOG_STATE = "loading";
+      renderHome();
+      syncCatalog();
+    });
     function syncCatalog(){
-      if(!BL_TOKEN) return;
-      blApi("play_key", {code:"AC0001"}).then(function(pk){
-        if(!pk || !pk.ok || !pk.token) return null;
-        return fetch(STREAM_BASE + "/catalog?t=" + encodeURIComponent(pk.token)).then(function(r){ return r.json(); });
+      fetch(STREAM_BASE + "/catalog").then(function(r){
+        if(!r.ok) throw new Error("catalog " + r.status);
+        return r.json();
       }).then(function(data){
-        if(!data || !data.titles) return;
+        if(!data || !data.titles) throw new Error("catalog empty");
         SERIES = data.titles.map(function(t, i){
           var vid = parseInt(t.video, 10);
           var title = (t.title || "").trim();
@@ -4168,11 +4237,16 @@ else{tg.ready();tg.expand();}
           if(t.duration) ns.mins = Math.max(1, Math.round(t.duration / 60));
           return ns;
         }).filter(function(x){ return x.vmsg; });
+        BL_CATALOG_STATE = "ok";
         if(BL_STATE) applyUnlocks(BL_STATE);
         loadVotesState(); loadLifetimeSet();
         renderHome(); renderDiscover(); renderMe();
         if($("#view-lifetime") && $("#view-lifetime").classList.contains("active")) renderLifetime();
-      }).catch(function(){ /* catalog မရရင် empty state ပဲ ပြပါတယ် — နမူနာ ကား မပြပါ */ });
+      }).catch(function(){
+        /* catalog တကယ် မရမှသာ retry ခလုတ်နဲ့ empty state ပြပါတယ် — နမူနာ ကား မပြပါ */
+        BL_CATALOG_STATE = "failed";
+        renderHome(); renderDiscover();
+      });
     }
 
     /* ================= init ================= */
@@ -4183,6 +4257,8 @@ else{tg.ready();tg.expand();}
     renderBell();
     syncCoins();
     updateGate();   /* အကောင့် မရှိသေးရင် gate form ကို ပထမဆုံး screen အဖြစ် ဖွင့်ထားပါတယ် */
+    syncCatalog();  /* login မစောင့်ဘဲ ကားစာရင်း တန်း ဆွဲပါတယ် — login ပြီးရင်လည်း တစ်ခါ ထပ် sync လုပ်ပါတယ် */
+    blCheckShellUpdate(); /* ကိုယ်ထည် update ရှိရင် banner ပြပါတယ် */
     bootServer();   /* session token ရှိရင် server state ကို ယူပြီး ပြန်ဝင်ပါတယ် — token မရှိ/မကောင်းရင် မူရင်း အကောင့် ပြန်ဝင်နည်း / form flow နဲ့ ဆက်ပါတယ်။ login ပြီးရင် catalog sync လည်း ဒီကပဲ လုပ်ပါတယ် */
     </script>
   </body>
