@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=7")===-1){location.replace(location.pathname+"?v=7"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=8")===-1){location.replace(location.pathname+"?v=8"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -968,7 +968,6 @@ else{tg.ready();tg.expand();}
               S.account = {username:u, device:true, ref:makeRefCode(u)};
               S.bonusGiven = true;   /* ပြန်ဝင်တဲ့ အကောင့် — signup ဆု +5 ကို ထပ်ခါထပ်ခါ မပေးပါ */
               updateGate(); renderMe(); syncCoins();
-              toast("အကောင့် ပြန်ဝင်ပြီးပါပြီ ✓ — ထပ်ဖွင့်စရာ မလိုတော့ပါ");
             }
           });
         }catch(e){}
@@ -2193,7 +2192,6 @@ else{tg.ready();tg.expand();}
       openPlayerNow(s, null);
     }
     function requestPlayKey(s, retried){
-      if(!retried) toast("ဖွင့်နေပါတယ်...");
       blApi("play_key", {code:s.code}).then(function(r){
         if(r && r.ok && r.video){
           openPlayerNow(s, {url:STREAM_BASE + "/stream/" + BL_CHAT_ID + "/" + r.video + "?t=" + encodeURIComponent(r.token || ""), mode:r.mode || "preview"});
