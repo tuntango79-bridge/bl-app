@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=19")===-1){location.replace(location.pathname+"?v=19"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=20")===-1){location.replace(location.pathname+"?v=20"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -544,6 +544,7 @@ else{tg.ready();tg.expand();}
       .favbtn.on{background:rgba(157,44,255,.28);border-color:rgba(255,217,112,.8);color:#fff;}
       .revbar{background:linear-gradient(180deg,#ffd970,#9d2cff);}
       .backbtn{border-color:rgba(157,44,255,.18);color:var(--gold-soft);}
+    #view-foryou.active{position:fixed;inset:0;z-index:5;background:#000;} #view-foryou.active #fyFeed{height:100dvh!important;} body.fy-clean .fyacts,body.fy-clean .fyinfo,body.fy-clean .fywm,body.fy-clean header,body.fy-clean .tabbar{display:none!important;}
     </style>
   </head>
   <body>
@@ -1852,8 +1853,8 @@ else{tg.ready();tg.expand();}
       if(fyi && !e.target.closest("button")){
         var fv = fyi.querySelector("video.fyvid");
         if(fv && fv.src){
-          if(fv.paused){ fv.muted=false; fv.play().catch(function(){}); fyi.classList.remove("paused"); }
-          else { fv.pause(); fyi.classList.add("paused"); }
+          fv.muted=false; if(fv.paused) fv.play().catch(function(){});
+          document.body.classList.toggle("fy-clean");
         } else { fyPlay(fyi); }
         return;
       }
@@ -1912,7 +1913,7 @@ else{tg.ready();tg.expand();}
       var s = seriesById(item.getAttribute("data-fyid")); if(!s) return;
       var v = item.querySelector("video.fyvid"); if(!v) return;
       if(v.src){ v.play().catch(function(){}); return; }
-      v.muted=true; v.src = "https://tuntango79-bridge.github.io/bl-app/" + s.code + "-preview.mp4"; v.load(); v.play().catch(function(){ fyPlayKey(s).then(function(url){ if(url){ v.src=url; v.play().catch(function(){}); } }); }); return;
+      v.src = "https://tuntango79-bridge.github.io/bl-app/" + s.code + "-5min.mp4"; v.load(); v.muted=false; v.play().catch(function(){ v.muted=true; v.play().catch(function(){}); }); return;
       fyPlayKey(s).then(function(url){
         if(url){ v.src = url; if(item.classList.contains("playing")) v.play().catch(function(){}); }
       });
@@ -2198,7 +2199,7 @@ else{tg.ready();tg.expand();}
       openPlayerNow(s, null);
     }
     function requestPlayKey(s, retried){
-      if(fyKeyCache[s.id]){ openPlayerNow(s, {url:fyKeyCache[s.id], mode:"preview"}); return; }
+      openPlayerNow(s, {url:"https://tuntango79-bridge.github.io/bl-app/" + s.code + "-5min.mp4", mode:"preview"}); return;
       blApi("play_key", {code:s.code}).then(function(r){
         if(r && r.ok && r.video){
           openPlayerNow(s, {url:STREAM_BASE + "/stream/" + BL_CHAT_ID + "/" + r.video + "?t=" + encodeURIComponent(r.token || ""), mode:r.mode || "preview"});
@@ -2508,7 +2509,7 @@ else{tg.ready();tg.expand();}
     function closePlayer(){
       var rvx=$("#realVid"); if(rvx){ try{ rvx.pause(); }catch(e){} }
       stopTimer(); playerState=null;
-      $("#playerOverlay").classList.remove("open");
+      var rv=$("#realVid"); if(rv){ rv.pause(); rv.removeAttribute("src"); rv.load(); } $("#playerOverlay").classList.remove("open");
       if(currentSeries && $("#detailOverlay").classList.contains("open")) openDetail(currentSeries.id);
       else document.body.style.overflow="";
     }
