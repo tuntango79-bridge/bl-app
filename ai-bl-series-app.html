@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=21")===-1){location.replace(location.pathname+"?v=21"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=22")===-1){location.replace(location.pathname+"?v=22"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -551,9 +551,7 @@ else{tg.ready();tg.expand();}
     <div class="app">
       <header class="topbar">
         <div class="logo">
-          <div class="feather">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/><line x1="17.5" y1="15" x2="9" y2="15"/></svg>
-          </div>
+          <img src="https://tuntango79-bridge.github.io/bl-app/logo.png" style="width:38px;height:38px;border-radius:11px;object-fit:cover;">
           <div>
             <h1>CLOUD NINE</h1>
             <small>BL SERIES</small>
@@ -1152,6 +1150,8 @@ else{tg.ready();tg.expand();}
       });
     }
     /* device_locked ဖြစ်နေရင် ဘာနှိပ်နှိပ် modal ပြန်ပေါ်ပြီး app သုံးမရပါ */
+    document.addEventListener("input", function(e){ if(e.target.classList.contains("fyseek")){ var it=e.target.closest(".fyitem"); var v=it&&it.querySelector("video.fyvid"); if(v) v.currentTime=Number(e.target.value); } });
+    document.addEventListener("timeupdate", function(e){ if(e.target.classList&&e.target.classList.contains("fyvid")){ var it=e.target.closest(".fyitem"); var sk=it&&it.querySelector(".fyseek"); if(sk&&document.activeElement!==sk) sk.value=Math.floor(e.target.currentTime); } }, true);
     document.addEventListener("click", function(e){
       if(!BL_DEVICE_LOCKED) return;
       if(e.target.closest && e.target.closest("#blLockModal")) return;
@@ -1699,7 +1699,7 @@ else{tg.ready();tg.expand();}
 
     /* ================= navigation ================= */
     function scrollPageTop(){ var m = document.querySelector("main"); if(m) m.scrollTop = 0; window.scrollTo(0,0); }
-    function goto(view){
+    function goto(view){ document.querySelectorAll("video").forEach(function(v){ if(!v.classList.contains("fyvid")) v.pause(); });
       $$(".view").forEach(function(v){ v.classList.remove("active"); });
       var el = $("#view-"+view); if(el) el.classList.add("active");
       $$(".tab").forEach(function(t){ t.classList.toggle("on", t.getAttribute("data-goto")===view); });
@@ -1842,7 +1842,7 @@ else{tg.ready();tg.expand();}
           + (fyExpanded[s.id] ? '<div class="fychips"><span class="fychip gold">Preview · အခမဲ့ ၅ မိနစ်</span><span class="fychip">'+s.cat+'</span><span class="fychip">★ '+s.rating+'</span><span class="fychip">'+esc(s.my)+'</span></div><p class="fsyn" style="-webkit-line-clamp:5;">'+esc(s.syn)+'</p>' : '')
           + '<button class="seemore" data-fymore="'+s.id+'">'+(fyExpanded[s.id] ? 'See less ⌃' : 'See more ⌄')+'</button>'
           + '</div>'
-          + '<div class="fyprogress"><i></i></div>'
+          + '<div style="position:absolute;left:14px;right:14px;bottom:18px;z-index:4;"><input type="range" class="fyseek" min="0" max="300" value="0" style="width:100%;"><button data-goto="member" style="margin-top:8px;background:linear-gradient(135deg,#f6d365,#d4a017);border:0;border-radius:999px;padding:10px 18px;font-weight:800;">👑 Join Membership</button></div>'
           + '</div>';
       }).join("");
       feed.scrollTop = 0;
