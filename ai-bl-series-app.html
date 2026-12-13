@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=15")===-1){location.replace(location.pathname+"?v=15"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=16")===-1){location.replace(location.pathname+"?v=16"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -4285,7 +4285,7 @@ else{tg.ready();tg.expand();}
         loadVotesState(); loadLifetimeSet();
         renderHome(); renderDiscover(); renderMe();
         if($("#view-foryou") && $("#view-foryou").classList.contains("active")) renderForYou();
-        SERIES.forEach(function(s){ fyPlayKey(s); });
+        SERIES.slice(0,3).forEach(function(s){ fyPlayKey(s).then(function(u){ if(u) fetch(u,{headers:{Range:"bytes=0-8388607"}}).catch(function(){}); }); }); SERIES.forEach(function(s){ fyPlayKey(s); });
         if($("#view-lifetime") && $("#view-lifetime").classList.contains("active")) renderLifetime();
       }).catch(function(){
         /* catalog တကယ် မရမှသာ retry ခလုတ်နဲ့ empty state ပြပါတယ် — နမူနာ ကား မပြပါ */
