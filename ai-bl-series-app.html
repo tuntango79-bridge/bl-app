@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=24")===-1){location.replace(location.pathname+"?v=24"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=25")===-1){location.replace(location.pathname+"?v=25"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -999,7 +999,7 @@ else{tg.ready();tg.expand();}
     }catch(e){}
 
     /* ================= HYBRID — device ချည်တာ + platform ခွဲကြည့်တာ + BackButton ================= */
-    var BL_APK_URL = "https://github.com/tuntango79-bridge/bl-app/raw/main/CLOUD-NINE.apk";
+    var BL_APK_URL = "https://tuntango79-bridge.github.io/bl-app/CLOUD-NINE.apk";
     function blSurface(){
       try{
         var w = window.Telegram && window.Telegram.WebApp;
@@ -1031,7 +1031,7 @@ else{tg.ready();tg.expand();}
       var surf = blSurface();
       if(surf !== "android" && surf !== "android-app") return;
       var seen = null;
-      try{ seen = localStorage.getItem("bl_shell_seen"); }catch(e){}
+      try{ seen = null; }catch(e){}
       if(seen === SHELL_UPDATE.version) return;
       var shellVer = null;
       try{ if(window.__BL_SHELL_VERSION) shellVer = String(window.__BL_SHELL_VERSION); }catch(e){}
