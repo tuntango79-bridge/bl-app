@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=18")===-1){location.replace(location.pathname+"?v=18"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=19")===-1){location.replace(location.pathname+"?v=19"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -1872,12 +1872,7 @@ else{tg.ready();tg.expand();}
         renderForYouKeep(); renderHome(); renderDiscover();
         return;
       }
-      var fyit = e.target.closest(".fyitem");
-      if(fyit && !e.target.closest("button")){
-        var fs2 = seriesById(fyit.getAttribute("data-fyid"));
-        if(fs2 && fs2.video){ openPlayer(fs2); return; }
-        fyit.classList.toggle("paused"); return;
-      }
+
       var w = e.target.closest("[data-fywatch]");
       if(w){ var s1 = seriesById(w.getAttribute("data-fywatch")); if(s1) openPlayer(s1); return; }
       var ep = e.target.closest("[data-fyeps]");
