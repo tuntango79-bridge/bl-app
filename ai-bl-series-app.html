@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=10")===-1){location.replace(location.pathname+"?v=10"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=11")===-1){location.replace(location.pathname+"?v=11"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -1898,18 +1898,28 @@ else{tg.ready();tg.expand();}
     /* For You — မြင်ရတဲ့ item ကို play ခလုတ် နှိပ်စရာ မလိုဘဲ တန်း play (TikTok ပုံစံ) */
     var fyObserver = null;
     var fyKeyCache = {};
+    var fyKeyPromise = {};
+    function fyPlayKey(s){
+      if(fyKeyCache[s.id]) return Promise.resolve(fyKeyCache[s.id]);
+      if(fyKeyPromise[s.id]) return fyKeyPromise[s.id];
+      fyKeyPromise[s.id] = blApi("play_key", {code:s.code}).then(function(r){
+        delete fyKeyPromise[s.id];
+        if(r && r.ok && r.video){
+          var url = STREAM_BASE + "/stream/" + BL_CHAT_ID + "/" + r.video + "?t=" + encodeURIComponent(r.token || "");
+          fyKeyCache[s.id] = url; return url;
+        }
+        return null;
+      }).catch(function(){ delete fyKeyPromise[s.id]; return null; });
+      return fyKeyPromise[s.id];
+    }
     function fyPlay(item){
       var s = seriesById(item.getAttribute("data-fyid")); if(!s) return;
       var v = item.querySelector("video.fyvid"); if(!v) return;
       if(v.src){ v.play().catch(function(){}); return; }
       if(fyKeyCache[s.id]){ v.src = fyKeyCache[s.id]; v.play().catch(function(){}); return; }
-      blApi("play_key", {code:s.code}).then(function(r){
-        if(r && r.ok && r.video){
-          var url = STREAM_BASE + "/stream/" + BL_CHAT_ID + "/" + r.video + "?t=" + encodeURIComponent(r.token || "");
-          fyKeyCache[s.id] = url; v.src = url;
-          if(item.classList.contains("playing")) v.play().catch(function(){});
-        }
-      }).catch(function(){});
+      fyPlayKey(s).then(function(url){
+        if(url){ v.src = url; if(item.classList.contains("playing")) v.play().catch(function(){}); }
+      });
     }
     function setupFyObserver(){
       var feed = $("#fyFeed"); if(!feed) return;
@@ -4273,6 +4283,7 @@ else{tg.ready();tg.expand();}
         loadVotesState(); loadLifetimeSet();
         renderHome(); renderDiscover(); renderMe();
         if($("#view-foryou") && $("#view-foryou").classList.contains("active")) renderForYou();
+        SERIES.forEach(function(s){ fyPlayKey(s); });
         if($("#view-lifetime") && $("#view-lifetime").classList.contains("active")) renderLifetime();
       }).catch(function(){
         /* catalog တကယ် မရမှသာ retry ခလုတ်နဲ့ empty state ပြပါတယ် — နမူနာ ကား မပြပါ */
