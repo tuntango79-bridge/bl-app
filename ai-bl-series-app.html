@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=14")===-1){location.replace(location.pathname+"?v=14"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=15")===-1){location.replace(location.pathname+"?v=15"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -1826,7 +1826,7 @@ else{tg.ready();tg.expand();}
         }
         return '<div class="fyitem protect" data-fyid="'+s.id+'">'
           + coverHTML(s)
-          + '<video class="fyvid" playsinline muted loop preload="none"></video>'
+          + '<video class="fyvid" playsinline muted loop preload="auto" poster="'+s.img+'" style="opacity:0;transition:opacity .3s;" onplaying="this.style.opacity=1"></video>'
           + '<div class="fyshade"></div>'
           + '<div class="fypause"><span><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg></span></div>'
           + '<span class="fywm">User ID: '+userIdLabel()+'</span>'
