@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=26")===-1){location.replace(location.pathname+"?v=26"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=27")===-1){location.replace(location.pathname+"?v=27"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -1151,8 +1151,8 @@ else{tg.ready();tg.expand();}
     }
     /* device_locked ဖြစ်နေရင် ဘာနှိပ်နှိပ် modal ပြန်ပေါ်ပြီး app သုံးမရပါ */
     document.addEventListener("input", function(e){ if(e.target.classList.contains("fyseek")){ var it=e.target.closest(".fyitem"); var v=it&&it.querySelector("video.fyvid"); if(v) v.currentTime=Number(e.target.value); } });
-    document.addEventListener("timeupdate", function(e){ if(e.target.classList&&e.target.classList.contains("fyvid")){ var it=e.target.closest(".fyitem"); var sk=it&&it.querySelector(".fyseek"); if(sk&&document.activeElement!==sk) sk.value=Math.floor(e.target.currentTime); } }, true);
-    document.addEventListener("click", function(e){
+    document.addEventListener("timeupdate", function(e){ if(e.target.classList&&e.target.classList.contains("fyvid")){ var it=e.target.closest(".fyitem"); var sk=it&&it.querySelector(".fyseek"); if(sk&&document.activeElement!==sk) sk.value=Math.floor(e.target.currentTime); var tm=it.querySelector(".fytime"); if(tm){var t=Math.floor(e.target.currentTime); tm.textContent=Math.floor(t/60)+":"+("0"+(t%60)).slice(-2);} } }, true);
+    document.addEventListener("click", function(e){ if(e.target.classList.contains("fypause")){ var it2=e.target.closest(".fyitem"); var v2=it2&&it2.querySelector("video.fyvid"); if(v2){ if(v2.paused){v2.play();e.target.textContent="⏸ ခဏရပ်မယ်";}else{v2.pause();e.target.textContent="▶ ဆက်ကြည့်မယ်";} } return; }
       if(!BL_DEVICE_LOCKED) return;
       if(e.target.closest && e.target.closest("#blLockModal")) return;
       e.preventDefault(); e.stopPropagation();
@@ -1842,7 +1842,7 @@ else{tg.ready();tg.expand();}
           + (fyExpanded[s.id] ? '<div class="fychips"><span class="fychip gold">Preview · အခမဲ့ ၅ မိနစ်</span><span class="fychip">'+s.cat+'</span><span class="fychip">★ '+s.rating+'</span><span class="fychip">'+esc(s.my)+'</span></div><p class="fsyn" style="-webkit-line-clamp:5;">'+esc(s.syn)+'</p>' : '')
           + '<button class="seemore" data-fymore="'+s.id+'">'+(fyExpanded[s.id] ? 'See less ⌃' : 'See more ⌄')+'</button>'
           + '</div>'
-          + '<div style="position:absolute;left:14px;right:14px;bottom:96px;z-index:6;"><input type="range" class="fyseek" min="0" max="300" value="0" style="width:100%;"><button data-goto="member" style="margin-top:8px;background:linear-gradient(135deg,#f6d365,#d4a017);border:0;border-radius:999px;padding:10px 18px;font-weight:800;">👑 Join Membership</button></div>'
+          + '<div style="position:absolute;left:14px;right:14px;bottom:96px;z-index:6;"><input type="range" class="fyseek" min="0" max="300" value="0" style="width:100%;"><div style="display:flex;justify-content:space-between;color:#fff;font-weight:700;"><span class="fytime">0:00</span><span>5:00</span></div><div style="display:flex;gap:10px;margin-top:8px;"><button data-goto="member" style="flex:1;background:linear-gradient(135deg,#f6d365,#d4a017);border:0;border-radius:999px;padding:12px;font-weight:800;">👑 Join Membership</button><button class="fypause" style="flex:1;background:rgba(20,10,40,.8);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:12px;font-weight:800;">⏸ ခဏရပ်မယ်</button></div></div>'
           + '</div>';
       }).join("");
       feed.scrollTop = 0;
