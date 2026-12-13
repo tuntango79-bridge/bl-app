@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=9")===-1){location.replace(location.pathname+"?v=9"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=10")===-1){location.replace(location.pathname+"?v=10"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -1348,7 +1348,7 @@ else{tg.ready();tg.expand();}
         if(body.device_hash == null) body.device_hash = h;
       }) : Promise.resolve();
       return prep.then(function(){
-        return fetch(API_BASE, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+        return fetch(API_BASE, {method:"POST", headers:{"Content-Type":"text/plain"}, body:JSON.stringify(body)});
       }).then(function(r){ return r.json(); })
         .then(function(r){ blHandleApiResult(action, r); return r; })
         .catch(function(){ return null; });
@@ -2202,7 +2202,8 @@ else{tg.ready();tg.expand();}
           restoreSession(function(ok){ if(ok) requestPlayKey(s, true); });
           return;
         }
-        toast("ဖွင့်မရပါ — အကောင့် ပြန်ဝင်ကြည့်ပါ");
+        if(!retried){ setTimeout(function(){ requestPlayKey(s, true); }, 800); return; }
+        toast("ဖွင့်မရပါ — ခဏနေမှ ထပ်နှိပ်ပါ");
       }).catch(function(){ toast("ဖွင့်မရပါ — internet စစ်ကြည့်ပါ"); });
     }
     /* session restore — သိမ်းထားတဲ့ token နဲ့ state ပြန်ခေါ်ပါတယ်။ staff ဆိုရင် silent-signup လမ်းကြောင်းနဲ့ ပြန်ဝင်ပါတယ် */
