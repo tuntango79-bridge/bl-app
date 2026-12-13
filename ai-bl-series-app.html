@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=13")===-1){location.replace(location.pathname+"?v=13"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=14")===-1){location.replace(location.pathname+"?v=14"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -1714,7 +1714,7 @@ else{tg.ready();tg.expand();}
     document.addEventListener("click", function(e){
       if(e.target.closest("[data-fav],[data-vote]")) return; /* poster ပေါ်က List / မဲ ခလုတ်တွေ — သီးသန့် listener က ကိုင်တွယ်တယ် */
       var g = e.target.closest("[data-goto]"); if(g){ goto(g.getAttribute("data-goto")); return; }
-      var o = e.target.closest("[data-open]"); if(o){ var os = seriesById(o.getAttribute("data-open")); if(os && os.video){ openPlayer(os); } else { openDetail(o.getAttribute("data-open")); } return; }
+      var o = e.target.closest("[data-open]"); if(o){ openDetail(o.getAttribute("data-open")); return; }
       var w = e.target.closest("[data-watch]"); if(w){ openDetail(w.getAttribute("data-watch")); return; }
     });
     $("#topSearch").addEventListener("click", function(){ goto("discover"); setTimeout(function(){ $("#searchInput").focus(); },80); });
