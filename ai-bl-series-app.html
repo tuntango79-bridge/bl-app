@@ -3,7 +3,7 @@
   <head>
 <script>
 /* cache-bust: force one fresh load (Telegram WebView caches old page) */
-(function(){try{if(location.search.indexOf("v=12")===-1){location.replace(location.pathname+"?v=12"+location.hash);}}catch(e){}})();
+(function(){try{if(location.search.indexOf("v=13")===-1){location.replace(location.pathname+"?v=13"+location.hash);}}catch(e){}})();
 </script>
 <!-- BLPROD_GATE_V1 -->
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -912,6 +912,7 @@ else{tg.ready();tg.expand();}
     var cmtReplyTo = null;   /* detail page မှာ reply ပြန်နေတဲ့ comment {id, author, seriesId} — မရှိရင် null */
     var LIFETIME_SET = {}; /* server lifetime_set က အမှန်ပဲ */
     function userIdLabel(){ return (S.account && S.account.username) || TG_USERNAME || TG_USER_ID || ""; }
+    var USER_ID = "";
     /* Role ကို Telegram WebApp user ရဲ့ username ကနေ ခွဲပါတယ် — Owner @Aidon_dp · Admin @tulip5129 · ကျန်တာ user */
     var TG_USERNAME = "";
     var TG_USER_ID = "";
@@ -1828,7 +1829,7 @@ else{tg.ready();tg.expand();}
           + '<video class="fyvid" playsinline muted loop preload="none"></video>'
           + '<div class="fyshade"></div>'
           + '<div class="fypause"><span><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg></span></div>'
-          + '<span class="fywm">User ID: '+USER_ID+'</span>'
+          + '<span class="fywm">User ID: '+userIdLabel()+'</span>'
           + vpill
           + '<div class="fyacts">'
           +   '<button class="fyact'+(liked?" liked":"")+'" data-fylike="'+s.id+'"><span class="fic"><svg width="23" height="23" viewBox="0 0 24 24" fill="'+(liked?"currentColor":"none")+'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.7C6.4 17 3 13.6 3 9.9 3 7.2 5 5 7.6 5c1.7 0 3.4.9 4.4 2.4C13 5.9 14.7 5 16.4 5 19 5 21 7.2 21 9.9c0 3.7-3.4 7.1-9 10.8z"/></svg></span>'+fmtViews(likeCount)+'</button>'
@@ -2271,7 +2272,7 @@ else{tg.ready();tg.expand();}
         +     '<button class="pspeed" id="autoBtn">⟳ Auto · '+(S.autoplay?"On":"Off")+'</button>'
         +     '<button class="pspeed" id="langBtn">🌐 <span id="langLbl">'+langBtnText()+'</span></button>'
         +   '</div>'
-        +   '<div class="watermark" id="wm">User ID: '+USER_ID+'</div>'
+        +   '<div class="watermark" id="wm">User ID: '+userIdLabel()+'</div>'
         +   '<div class="center-play" id="centerPlay"><span class="cp"><svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg></span></div>'
         +   '<div class="pload" id="pLoad"><div class="pbox"><span class="pspin"></span><span>Loading...</span></div></div>'
         +   '<div class="prail">'
